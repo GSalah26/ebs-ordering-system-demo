@@ -1,0 +1,461 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Waiter Order Details</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+    <script src="/assets/js/order-actions.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants, orderActions } = window.EBSOrdering;
+        const { OrderStatuses } = constants;
+
+        const state = {
+          profile: null,
+          orderId: null,
+          order: null,
+        };
+
+        function canConfirm(order) {
+          return order && order.status === OrderStatuses.SUBMITTED;
+        }
+
+        function buildHeroBanner() {
+          const orderNo = state.order?.order_no || "Order Details";
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Waiter Order<br />Details</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Review the full order before confirming it and moving it to the next operational stage.
+                  </p>
+                  <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                    <a href="/waiter/new-orders.html" class="btn btn--secondary">Back to New Orders</a>
+                    <div class="auth-chip">Order: ${ui.escapeHtml(orderNo)}</div>
+                  </div>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats(order) {
+          const items = Array.isArray(order?.order_items) ? order.order_items : [];
+          const totalQty = items.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Order No</div>
+                <div class="kpi-card__value" style="font-size:1.4rem;">${ui.escapeHtml(order?.order_no || "-")}</div>
+                <div class="kpi-card__meta">Waiter confirmation target</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Current Status</div>
+                <div style="margin-top:10px;">${ui.renderStatusBadge(order?.status || "-")}</div>
+                <div class="kpi-card__meta">Live workflow state</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Items Count</div>
+                <div class="kpi-card__value">${items.length}</div>
+                <div class="kpi-card__meta">Distinct products in order</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Total Qty</div>
+                <div class="kpi-card__value">${totalQty}</div>
+                <div class="kpi-card__meta">Combined quantity</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div class="tabs">
+                <a href="/waiter/new-orders.html" class="tab-btn is-active">New Orders</a>
+                <a href="/waiter/ready-to-deliver.html" class="tab-btn">Ready to Deliver</a>
+              </div>
+
+              <div id="pageInfo" class="alert alert--info hidden"></div>
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              <div id="heroWrap"></div>
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Order Summary</h2>
+                  <p class="card__subtitle">
+                    Review the order details before confirming it for delivery.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <div id="orderSummaryWrap"></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Order Items</h2>
+                  <p class="card__subtitle">
+                    Full products list with quantities and units.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <div id="orderItemsWrap"></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Status History</h2>
+                  <p class="card__subtitle">
+                    Audit trail for all status changes on this order.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <div id="historyWrap"></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__body">
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="text-muted">
+                        Current status:
+                        <span id="currentStatusWrap"></span>
+                      </div>
+                    </div>
+                    <div class="toolbar__right">
+                      <a href="/waiter/new-orders.html" class="btn btn--secondary">
+                        Back
+                      </a>
+                      <button
+                        type="button"
+                        id="confirmBtn"
+                        class="btn btn--primary hidden"
+                      >
+                        Confirm Order
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showMessage(type, message) {
+          const infoBox = ui.byId("pageInfo");
+          const errorBox = ui.byId("pageError");
+          const successBox = ui.byId("pageSuccess");
+
+          ui.hideElement(infoBox);
+          ui.hideElement(errorBox);
+          ui.hideElement(successBox);
+
+          if (type === "error") {
+            errorBox.textContent = message;
+            ui.showElement(errorBox);
+            return;
+          }
+
+          if (type === "success") {
+            successBox.textContent = message;
+            ui.showElement(successBox);
+            return;
+          }
+
+          infoBox.textContent = message;
+          ui.showElement(infoBox);
+        }
+
+        function clearMessages() {
+          ui.hideElement(ui.byId("pageInfo"));
+          ui.hideElement(ui.byId("pageError"));
+          ui.hideElement(ui.byId("pageSuccess"));
+        }
+
+        function buildInfoCard(label, value) {
+          return `
+            <div class="form-group">
+              <label>${label}</label>
+              <input type="text" readonly value="${ui.escapeHtml(value || "-")}" />
+            </div>
+          `;
+        }
+
+        function buildOrderSummary(order) {
+          return `
+            <div class="section-stack">
+              <div class="form-grid form-grid--3">
+                ${buildInfoCard("Order No", order.order_no)}
+                ${buildInfoCard("Table No", order.table_no)}
+                ${buildInfoCard("Event Date", ui.formatDate(order.event_date))}
+              </div>
+
+              <div class="form-grid form-grid--3">
+                ${buildInfoCard("Client Name", order.client_name)}
+                ${buildInfoCard("Phone No", order.phone_no)}
+                ${buildInfoCard("Email", order.email)}
+              </div>
+
+              <div class="form-grid form-grid--3">
+                ${buildInfoCard("Company Name", order.company_name)}
+                ${buildInfoCard("Job Title", order.job_title)}
+                ${buildInfoCard("Salesperson Code", order.salesperson_code)}
+              </div>
+
+              <div class="form-grid form-grid--2">
+                ${buildInfoCard("Region", order.regions?.name)}
+                ${buildInfoCard("Created At", ui.formatDateTime(order.created_at))}
+              </div>
+
+              <div class="form-group">
+                <label>Note</label>
+                <textarea readonly>${ui.escapeHtml(order.note || "-")}</textarea>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildOrderItemsTable(order) {
+          const items = Array.isArray(order.order_items) ? order.order_items : [];
+
+          if (!items.length) {
+            return ui.renderEmptyState("No items found for this order.");
+          }
+
+          return `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory</th>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Unit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items
+                    .map(
+                      (item) => `
+                        <tr>
+                          <td>${ui.escapeHtml(item.products?.categories?.name || "-")}</td>
+                          <td>${ui.escapeHtml(item.products?.subcategories?.name || "-")}</td>
+                          <td><strong>${ui.escapeHtml(item.products?.name || "-")}</strong></td>
+                          <td>${ui.escapeHtml(item.qty || "-")}</td>
+                          <td>${ui.escapeHtml(item.unit || item.products?.unit || "-")}</td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        function buildHistoryTable(order) {
+          const history = Array.isArray(order.order_status_history)
+            ? [...order.order_status_history].sort(
+                (a, b) => new Date(b.changed_at) - new Date(a.changed_at)
+              )
+            : [];
+
+          if (!history.length) {
+            return ui.renderEmptyState("No status history found.");
+          }
+
+          return `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Old Status</th>
+                    <th>New Status</th>
+                    <th>Changed At</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${history
+                    .map(
+                      (row) => `
+                        <tr>
+                          <td>${ui.escapeHtml(row.old_status || "-")}</td>
+                          <td>${ui.escapeHtml(ui.statusToLabel(row.new_status || "-"))}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(row.changed_at))}</td>
+                          <td>${ui.escapeHtml(row.note || "-")}</td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        function renderOrder() {
+          ui.setHtml("#heroWrap", buildHeroBanner());
+          ui.setHtml("#headerStatsWrap", buildHeaderStats(state.order));
+          ui.setHtml("#orderSummaryWrap", buildOrderSummary(state.order));
+          ui.setHtml("#orderItemsWrap", buildOrderItemsTable(state.order));
+          ui.setHtml("#historyWrap", buildHistoryTable(state.order));
+          ui.setHtml("#currentStatusWrap", ui.renderStatusBadge(state.order.status));
+
+          const confirmBtn = ui.byId("confirmBtn");
+          if (canConfirm(state.order)) {
+            ui.showElement(confirmBtn);
+          } else {
+            ui.hideElement(confirmBtn);
+
+            if (state.order.status === OrderStatuses.WAITER_CONFIRMED) {
+              showMessage("info", "This order is already confirmed.");
+            } else if (state.order.status !== OrderStatuses.SUBMITTED) {
+              showMessage(
+                "info",
+                `This order can no longer be confirmed because its current status is ${ui.statusToLabel(
+                  state.order.status
+                )}.`
+              );
+            }
+          }
+        }
+
+        async function loadOrder() {
+          clearMessages();
+
+          try {
+            state.order = await app.fetchOrderDetails(state.orderId);
+
+            if (!state.order) {
+              showMessage("error", "Order was not found.");
+              ui.setHtml("#heroWrap", buildHeroBanner());
+              ui.setHtml("#headerStatsWrap", "");
+              ui.setHtml("#orderSummaryWrap", ui.renderEmptyState("Order not found."));
+              ui.setHtml("#orderItemsWrap", "");
+              ui.setHtml("#historyWrap", "");
+              return;
+            }
+
+            renderOrder();
+          } catch (error) {
+            console.error("[EBS Ordering] Load waiter order details error:", error);
+            showMessage("error", "Failed to load order details.");
+          }
+        }
+
+        async function handleConfirm() {
+          clearMessages();
+
+          if (!state.order || !canConfirm(state.order)) {
+            showMessage("error", "This order cannot be confirmed.");
+            return;
+          }
+
+          const confirmBtn = ui.byId("confirmBtn");
+          const confirmed = window.confirm(
+            `Confirm order ${state.order.order_no}?`
+          );
+
+          if (!confirmed) return;
+
+          try {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = "Confirming...";
+
+            if (
+              orderActions &&
+              typeof orderActions.waiterConfirmOrder === "function"
+            ) {
+              await orderActions.waiterConfirmOrder(state.order.id);
+            } else {
+              await app.updateOrderStatus(state.order.id, {
+                status: OrderStatuses.WAITER_CONFIRMED,
+              });
+            }
+
+            showMessage("success", `Order ${state.order.order_no} confirmed successfully.`);
+            await loadOrder();
+          } catch (error) {
+            console.error("[EBS Ordering] Confirm from details error:", error);
+            showMessage("error", error.message || "Failed to confirm order.");
+          } finally {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = "Confirm Order";
+          }
+        }
+
+        async function initialize() {
+          state.orderId = ui.getQueryParam("orderId");
+
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Order Details",
+              subtitle: "Review full order details before confirmation.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["waiter"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("Order Details", "Review full order details before confirmation.");
+
+          if (!state.orderId) {
+            showMessage("error", "Missing orderId in query string.");
+            ui.setHtml("#heroWrap", buildHeroBanner());
+            ui.setHtml("#orderSummaryWrap", ui.renderEmptyState("Missing orderId."));
+            ui.setHtml("#orderItemsWrap", "");
+            ui.setHtml("#historyWrap", "");
+            return;
+          }
+
+          ui.byId("confirmBtn").addEventListener("click", handleConfirm);
+
+          await loadOrder();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

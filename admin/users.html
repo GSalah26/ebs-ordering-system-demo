@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Users & Roles</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, supabase, constants, toast } = window.EBSOrdering;
+        const { Roles } = constants;
+
+        const state = {
+          profile: null,
+          users: [],
+          filteredUsers: [],
+          searchText: "",
+          roleFilter: "",
+          activeFilter: "",
+        };
+
+        function roleToDisplay(role) {
+          switch (role) {
+            case Roles.ADMIN:
+              return "Admin";
+            case Roles.SALES_MANAGER:
+              return "Sales Manager";
+            case Roles.WAITER:
+              return "Waiter";
+            default:
+              return role || "-";
+          }
+        }
+
+        function countByRole(role) {
+          return state.filteredUsers.filter((x) => x.role === role).length;
+        }
+
+        function countActiveUsers() {
+          return state.filteredUsers.filter((x) => x.is_active).length;
+        }
+
+        function countInactiveUsers() {
+          return state.filteredUsers.filter((x) => !x.is_active).length;
+        }
+
+        function countPendingUsers() {
+          return state.users.filter((x) => !x.is_active).length;
+        }
+
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Users & Roles<br />Management Hub</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Control user roles, activation state, and salesperson assignment
+                    from one modern admin view.
+                  </p>
+                  <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                    Refresh Users
+                  </button>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          const pending = countPendingUsers();
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Visible Users</div>
+                <div class="kpi-card__value">${state.filteredUsers.length}</div>
+                <div class="kpi-card__meta">Users in current filter scope</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Active</div>
+                <div class="kpi-card__value">${countActiveUsers()}</div>
+                <div class="kpi-card__meta">Enabled users</div>
+              </div>
+
+              <div class="kpi-card ${pending > 0 ? 'kpi-card--warn' : ''}">
+                <div class="kpi-card__label">Pending Activation</div>
+                <div class="kpi-card__value">${pending}</div>
+                <div class="kpi-card__meta">Awaiting admin approval</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Sales Managers</div>
+                <div class="kpi-card__value">${countByRole(Roles.SALES_MANAGER)}</div>
+                <div class="kpi-card__meta">Users with salesperson workflow</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildRoleDistribution() {
+          return `
+            <div
+              style="
+                display:grid;
+                grid-template-columns:1.35fr .65fr;
+                gap:18px;
+                align-items:stretch;
+              "
+              class="users-summary-grid"
+            >
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Role Distribution</h3>
+                      <p class="card__subtitle">Operational team composition</p>
+                    </div>
+                    <div class="auth-chip">Live</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="usersFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                          <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                        </linearGradient>
+                      </defs>
+
+                      <g stroke="#dbe6f5" stroke-width="1">
+                        <line x1="40" y1="25" x2="720" y2="25"></line>
+                        <line x1="40" y1="75" x2="720" y2="75"></line>
+                        <line x1="40" y1="125" x2="720" y2="125"></line>
+                        <line x1="40" y1="175" x2="720" y2="175"></line>
+                        <line x1="40" y1="225" x2="720" y2="225"></line>
+                      </g>
+
+                      <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                        <text x="40" y="242">Admin</text>
+                        <text x="220" y="242">Sales</text>
+                        <text x="400" y="242">Waiter</text>
+                        <text x="580" y="242">Inactive</text>
+                      </g>
+
+                      <path
+                        d="M40 182 L180 104 L315 136 L455 146 L590 196 L590 225 L40 225 Z"
+                        fill="url(#usersFill)">
+                      </path>
+
+                      <path
+                        d="M40 182 L180 104 L315 136 L455 146 L590 196"
+                        fill="none"
+                        stroke="#2f63d7"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round">
+                      </path>
+
+                      <g fill="#2f63d7">
+                        <circle cx="40" cy="182" r="6"></circle>
+                        <circle cx="180" cy="104" r="6"></circle>
+                        <circle cx="315" cy="136" r="6"></circle>
+                        <circle cx="455" cy="146" r="6"></circle>
+                        <circle cx="590" cy="196" r="7"></circle>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Role Mix</h3>
+                      <p class="card__subtitle">Filtered user scope</p>
+                    </div>
+                  </div>
+
+                  <div class="auth-ring" style="margin-top:0;">
+                    <div class="auth-ring__center">
+                      <div>
+                        <div class="auth-ring__value">${state.filteredUsers.length}</div>
+                        <div class="auth-ring__label">Users</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="auth-legend">
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#2f63d7;"></span>
+                        <span>Admin</span>
+                      </div>
+                      <strong>${countByRole(Roles.ADMIN)}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#f3b422;"></span>
+                        <span>Sales Manager</span>
+                      </div>
+                      <strong>${countByRole(Roles.SALES_MANAGER)}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#22b573;"></span>
+                        <span>Waiter</span>
+                      </div>
+                      <strong>${countByRole(Roles.WAITER)}</strong>
+                    </div>
+
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageInfo" class="alert alert--info">
+                Users must first be created in Supabase Auth or sign up through the authentication flow.
+                This page manages profile metadata, role assignment, salesperson code, and active status.
+                New sign-ups start as <strong>Inactive</strong> — use the Activate button to enable them.
+              </div>
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              ${buildHeroBanner()}
+
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Edit User Profile</h2>
+                  <p class="card__subtitle">
+                    Update full name, role, salesperson code, and activation status.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  <div class="auth-quick-grid">
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#e8f0ff;color:#2f63d7;">👤</div>
+                      <div class="auth-quick-card__title">Profile Control</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#fff2d8;color:#d28a00;">🪪</div>
+                      <div class="auth-quick-card__title">Role Assignment</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#def7ea;color:#1ca263;">✅</div>
+                      <div class="auth-quick-card__title">Activation Control</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#efe8ff;color:#8d63ff;">🏷️</div>
+                      <div class="auth-quick-card__title">Sales Code Mapping</div>
+                    </div>
+                  </div>
+
+                  <form id="userForm" class="section-stack" novalidate>
+                    <input type="hidden" id="userId" />
+
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="fullName">
+                          Full Name <span class="required-mark">*</span>
+                        </label>
+                        <input
+                          id="fullName"
+                          type="text"
+                          placeholder="Enter full name"
+                          required
+                        />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="email">Email</label>
+                        <input id="email" type="email" readonly />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="role">
+                          Role <span class="required-mark">*</span>
+                        </label>
+                        <select id="role" required>
+                          <option value="">Select role</option>
+                          <option value="admin">Admin</option>
+                          <option value="sales_manager">Sales Manager</option>
+                          <option value="waiter">Waiter</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="salespersonCode">Salesperson Code</label>
+                        <input
+                          id="salespersonCode"
+                          type="text"
+                          placeholder="Required for sales_manager only"
+                        />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="isActive">Status</label>
+                        <select id="isActive">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+
+                      <div class="form-group" style="display:flex;align-items:flex-end;">
+                        <div class="toolbar__right" style="width:100%;justify-content:flex-end;">
+                          <button type="button" id="resetFormBtn" class="btn btn--secondary">
+                            Reset
+                          </button>
+                          <button type="submit" id="saveUserBtn" class="btn btn--primary">
+                            Save User
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Users Directory</h2>
+                  <p class="card__subtitle">
+                    Search, filter, edit, and manage role assignments across all users.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  ${buildRoleDistribution()}
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input
+                          id="searchInput"
+                          type="text"
+                          placeholder="Search by name, email, role, salesperson code..."
+                        />
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="roleFilter">Role</label>
+                        <select id="roleFilter">
+                          <option value="">All</option>
+                          <option value="admin">Admin</option>
+                          <option value="sales_manager">Sales Manager</option>
+                          <option value="waiter">Waiter</option>
+                        </select>
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="activeFilter">Status</label>
+                        <select id="activeFilter">
+                          <option value="">All</option>
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="toolbar__right">
+                      <button type="button" id="clearFiltersBtn" class="btn btn--ghost">
+                        Clear Filters
+                      </button>
+                      <button type="button" id="refreshBtn" class="btn btn--primary">
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="usersCount" class="text-muted"></div>
+                  <div id="usersWrap"></div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        function clearError() {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function showSuccess(message) {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = message || "Operation completed successfully.";
+          ui.showElement(box);
+        }
+
+        function clearSuccess() {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function resetForm() {
+          ui.byId("userId").value = "";
+          ui.byId("userForm").reset();
+          ui.byId("email").value = "";
+          ui.byId("isActive").value = "true";
+          ui.byId("saveUserBtn").textContent = "Save User";
+          clearError();
+          clearSuccess();
+        }
+
+        function clearFilters() {
+          state.searchText = "";
+          state.roleFilter = "";
+          state.activeFilter = "";
+
+          ui.byId("searchInput").value = "";
+          ui.byId("roleFilter").value = "";
+          ui.byId("activeFilter").value = "";
+
+          renderAll();
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+        }
+
+        function buildUserStatusBadge(user) {
+          return user.is_active
+            ? `<span class="badge badge--delivered">Active</span>`
+            : `<span class="badge badge--cancelled">Inactive</span>`;
+        }
+
+        function applyFilters() {
+          const search = state.searchText.trim().toLowerCase();
+          const role = state.roleFilter;
+          const active = state.activeFilter;
+
+          state.filteredUsers = state.users.filter((user) => {
+            if (role && user.role !== role) return false;
+
+            if (active === "active" && !user.is_active) return false;
+            if (active === "inactive" && user.is_active) return false;
+
+            if (!search) return true;
+
+            const haystack = [
+              user.full_name,
+              user.email,
+              user.role,
+              user.salesperson_code,
+              user.is_active ? "active" : "inactive",
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+
+            return haystack.includes(search);
+          });
+        }
+
+        function renderUsersCount() {
+          const total = state.filteredUsers.length;
+          const full = state.users.length;
+
+          ui.setText(
+            "#usersCount",
+            total === full ? `Total users: ${full}` : `Showing ${total} of ${full} users`
+          );
+        }
+
+        function fillFormForEdit(user) {
+          ui.byId("userId").value = user.id;
+          ui.byId("fullName").value = user.full_name || "";
+          ui.byId("email").value = user.email || "";
+          ui.byId("role").value = user.role || "";
+          ui.byId("salespersonCode").value = user.salesperson_code || "";
+          ui.byId("isActive").value = String(user.is_active);
+          ui.byId("saveUserBtn").textContent = "Update User";
+          clearError();
+          clearSuccess();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        async function toggleUserStatus(user) {
+          const nextValue = !user.is_active;
+
+          const { error } = await supabase
+            .from("profiles")
+            .update({ is_active: nextValue })
+            .eq("id", user.id);
+
+          if (error) {
+            console.error("[EBS Ordering] Toggle user status error:", error);
+            toast.error(error.message || "Failed to update user status.");
+            return;
+          }
+
+          const label = nextValue ? "Active" : "Inactive";
+          toast.success(`"${user.full_name}" is now ${label}.`);
+          await loadUsers();
+        }
+
+        function renderUsersTable() {
+          const host = ui.byId("usersWrap");
+          if (!host) return;
+
+          if (!state.filteredUsers.length) {
+            host.innerHTML = ui.renderEmptyState("No users found.", {
+              icon: "👤",
+              subtitle: "Try adjusting your filters or add users via Supabase Auth.",
+            });
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Full Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Salesperson Code</th>
+                    <th>Status</th>
+                    <th>Updated At</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.filteredUsers
+                    .map(
+                      (user) => `
+                        <tr${!user.is_active ? ' style="opacity:0.65;"' : ""}>
+                          <td>
+                            <strong>${ui.escapeHtml(user.full_name || "-")}</strong>
+                            ${!user.is_active ? '<span class="badge badge--cancelled" style="margin-left:6px;font-size:0.7rem;">Inactive</span>' : ""}
+                          </td>
+                          <td>${ui.escapeHtml(user.email || "-")}</td>
+                          <td>${ui.escapeHtml(roleToDisplay(user.role))}</td>
+                          <td>${ui.escapeHtml(user.salesperson_code || "-")}</td>
+                          <td>${buildUserStatusBadge(user)}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(user.updated_at))}</td>
+                          <td>
+                            <div class="table-actions">
+                              <button
+                                type="button"
+                                class="btn btn--secondary btn--sm"
+                                data-edit-id="${user.id}"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                class="btn ${user.is_active ? "btn--danger" : "btn--success"} btn--sm"
+                                data-toggle-id="${user.id}"
+                              >
+                                ${user.is_active ? "Deactivate" : "Activate"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-edit-id]", host).forEach((button) => {
+            button.addEventListener("click", function () {
+              const userId = this.getAttribute("data-edit-id");
+              const user = state.users.find((x) => x.id === userId);
+              if (!user) return;
+              fillFormForEdit(user);
+            });
+          });
+
+          ui.qsa("[data-toggle-id]", host).forEach((button) => {
+            button.addEventListener("click", async function () {
+              const userId = this.getAttribute("data-toggle-id");
+              const user = state.users.find((x) => x.id === userId);
+              if (!user) return;
+              await toggleUserStatus(user);
+            });
+          });
+        }
+
+        function renderAll() {
+          applyFilters();
+          renderHeaderStats();
+          renderUsersCount();
+          renderUsersTable();
+
+          const summaryHost = ui.qs(".users-summary-grid");
+          if (summaryHost) {
+            summaryHost.outerHTML = buildRoleDistribution();
+          }
+        }
+
+        async function loadUsers() {
+          clearError();
+          clearSuccess();
+
+          const { data, error } = await supabase
+            .from("profiles")
+            .select(`
+              id,
+              full_name,
+              email,
+              role,
+              salesperson_code,
+              is_active,
+              created_at,
+              updated_at
+            `)
+            .order("created_at", { ascending: false });
+
+          if (error) {
+            console.error("[EBS Ordering] Load users error:", error);
+            showError("Failed to load users.");
+            return;
+          }
+
+          state.users = data || [];
+          renderAll();
+        }
+
+        function validateForm() {
+          const fullName = ui.byId("fullName").value.trim();
+          const role = ui.byId("role").value;
+          const salespersonCode = ui.byId("salespersonCode").value.trim();
+
+          if (!fullName) return "Full Name is required.";
+          if (!role) return "Role is required.";
+
+          if (role === Roles.SALES_MANAGER && !salespersonCode) {
+            return "Salesperson Code is required for sales_manager.";
+          }
+
+          return "";
+        }
+
+        async function handleSubmit(event) {
+          event.preventDefault();
+          clearError();
+          clearSuccess();
+
+          const validationMessage = validateForm();
+          if (validationMessage) {
+            showError(validationMessage);
+            return;
+          }
+
+          const userId = ui.byId("userId").value;
+          if (!userId) {
+            showError("Please select a user from the table to edit.");
+            return;
+          }
+
+          const role = ui.byId("role").value;
+          const fullName = ui.byId("fullName").value.trim();
+          const payload = {
+            full_name: fullName,
+            role,
+            salesperson_code:
+              role === Roles.SALES_MANAGER
+                ? ui.byId("salespersonCode").value.trim()
+                : null,
+            is_active: ui.byId("isActive").value === "true",
+          };
+
+          const saveButton = ui.byId("saveUserBtn");
+          const originalText = saveButton.textContent;
+
+          try {
+            saveButton.disabled = true;
+            saveButton.textContent = "Updating...";
+
+            const { error } = await supabase
+              .from("profiles")
+              .update(payload)
+              .eq("id", userId);
+
+            if (error) {
+              console.error("[EBS Ordering] Update user error:", error);
+              showError(error.message || "Failed to update user.");
+              toast.error(error.message || "Failed to update user.");
+              return;
+            }
+
+            toast.success(`User "${fullName}" updated successfully.`);
+            resetForm();
+            await loadUsers();
+          } finally {
+            saveButton.disabled = false;
+            saveButton.textContent = originalText;
+          }
+        }
+
+        function wireEvents() {
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("roleFilter").addEventListener("change", function () {
+            state.roleFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("activeFilter").addEventListener("change", function () {
+            state.activeFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("resetFormBtn").addEventListener("click", resetForm);
+          ui.byId("clearFiltersBtn").addEventListener("click", clearFilters);
+          ui.byId("refreshBtn").addEventListener("click", loadUsers);
+          ui.byId("heroRefreshBtn").addEventListener("click", loadUsers);
+          ui.byId("userForm").addEventListener("submit", handleSubmit);
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Users & Roles",
+              subtitle: "Manage user roles, salesperson code, and activation status.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["admin"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle(
+            "Users & Roles",
+            "Manage user roles, salesperson code, and activation status."
+          );
+
+          wireEvents();
+          await loadUsers();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

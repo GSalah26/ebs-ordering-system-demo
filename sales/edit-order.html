@@ -1,0 +1,732 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Edit Order</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants } = window.EBSOrdering;
+        const { OrderStatuses, ProductCategories } = constants;
+
+        const state = {
+          profile: null,
+          orderId: null,
+          order: null,
+          regions: [],
+          activeCategory: ProductCategories.GRACE,
+          productsByCategory: {
+            grace: [],
+            rawmaterial: [],
+          },
+          selectedItems: [],
+        };
+
+        function getTotalItemsCount() {
+          return state.selectedItems.length;
+        }
+
+        function getTotalQty() {
+          return state.selectedItems.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+        }
+
+        function buildHeroBanner() {
+          const orderNo = state.order?.order_no || "Order";
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Edit Order<br />${ui.escapeHtml(orderNo)}</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Update client details, location, and products for this submitted order.
+                    Only submitted orders can be edited.
+                  </p>
+                  <a href="/sales/my-orders.html" class="btn btn--secondary">Back to My Orders</a>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Order No</div>
+                <div class="kpi-card__value" style="font-size:1.35rem;">${ui.escapeHtml(state.order?.order_no || "-")}</div>
+                <div class="kpi-card__meta">Editing this order</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Selected Items</div>
+                <div class="kpi-card__value">${getTotalItemsCount()}</div>
+                <div class="kpi-card__meta">Distinct products added</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Total Qty</div>
+                <div class="kpi-card__value">${getTotalQty()}</div>
+                <div class="kpi-card__meta">Combined requested quantity</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Status</div>
+                <div style="margin-top:10px;">
+                  <span class="badge badge--submitted">Submitted</span>
+                </div>
+                <div class="kpi-card__meta">Only submitted orders are editable</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildPageBody() {
+          if (!state.order) return `<div class="empty-state">Loading order...</div>`;
+
+          return `
+            <div class="section-stack">
+              <div id="pageAlert" class="alert alert--info hidden"></div>
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              <div id="heroWrap"></div>
+              <div id="headerStatsWrap"></div>
+
+              <form id="editOrderForm" class="section-stack" novalidate>
+                <section class="card">
+                  <div class="card__header">
+                    <h2 class="card__title">Client Information</h2>
+                    <p class="card__subtitle">Update the customer and location details for this order.</p>
+                  </div>
+                  <div class="card__body">
+                    <div class="form-grid form-grid--2">
+                      <div class="form-group">
+                        <label for="tableNo">Table No <span class="required-mark">*</span></label>
+                        <input id="tableNo" name="tableNo" type="text" placeholder="Enter table number" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="clientName">Client Name <span class="required-mark">*</span></label>
+                        <input id="clientName" name="clientName" type="text" placeholder="Enter client name" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="phoneNo">Phone No <span class="required-mark">*</span></label>
+                        <input id="phoneNo" name="phoneNo" type="text" placeholder="Enter phone number" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="email">Email</label>
+                        <input id="email" name="email" type="email" placeholder="Enter email (optional)" />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="companyName">Company Name <span class="required-mark">*</span></label>
+                        <input id="companyName" name="companyName" type="text" placeholder="Enter company name" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="jobTitle">Job Title <span class="required-mark">*</span></label>
+                        <input id="jobTitle" name="jobTitle" type="text" placeholder="Enter job title" required />
+                      </div>
+                    </div>
+
+                    <div class="form-grid form-grid--2" style="margin-top:18px;">
+                      <div class="form-group">
+                        <label for="regionId">Region <span class="required-mark">*</span></label>
+                        <select id="regionId" name="regionId" required>
+                          <option value="">Select region</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top:18px;">
+                      <label for="note">Note</label>
+                      <textarea id="note" name="note" placeholder="Add any optional notes"></textarea>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card">
+                  <div class="card__header">
+                    <h2 class="card__title">Products</h2>
+                    <p class="card__subtitle">
+                      Update the product list. Adding here replaces all previous items on save.
+                    </p>
+                  </div>
+
+                  <div class="card__body section-stack">
+                    <div>
+                      <div class="category-switch" id="categorySwitch">
+                        <button type="button" class="category-option is-active" data-category="grace">
+                          Grace
+                        </button>
+                        <button type="button" class="category-option" data-category="rawmaterial">
+                          Raw Material
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="card" style="box-shadow:none;">
+                      <div class="card__body">
+                        <div class="order-item-row">
+                          <div class="form-group">
+                            <label for="subcategoryFilter">Subcategory</label>
+                            <select id="subcategoryFilter">
+                              <option value="">All subcategories</option>
+                            </select>
+                          </div>
+
+                          <div class="form-group">
+                            <label for="productId">Product <span class="required-mark">*</span></label>
+                            <select id="productId">
+                              <option value="">Select product</option>
+                            </select>
+                          </div>
+
+                          <div class="form-group">
+                            <label for="productInfo">Selected Product Info</label>
+                            <input id="productInfo" type="text" readonly placeholder="Unit and category info will appear here" />
+                          </div>
+
+                          <div class="form-group">
+                            <label for="qty">Qty <span class="required-mark">*</span></label>
+                            <input id="qty" type="number" min="0.01" step="0.01" placeholder="0" />
+                          </div>
+
+                          <div class="form-group">
+                            <label for="unit">Unit</label>
+                            <input id="unit" type="text" value="Piece" readonly />
+                          </div>
+
+                          <div class="order-item-row__remove">
+                            <button id="addProductBtn" type="button" class="btn btn--primary">
+                              Add Item
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 class="mt-0" style="font-size:1rem;">Selected Items</h3>
+                      <div id="selectedItemsWrap"></div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card">
+                  <div class="card__body">
+                    <div class="toolbar">
+                      <div class="toolbar__left">
+                        <div class="text-muted">
+                          Status: <strong>Submitted</strong> — order will remain submitted after editing.
+                        </div>
+                      </div>
+                      <div class="toolbar__right">
+                        <a href="/sales/my-orders.html" class="btn btn--secondary">
+                          Cancel
+                        </a>
+                        <button type="submit" id="saveOrderBtn" class="btn btn--primary">
+                          Save Changes
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </form>
+            </div>
+          `;
+        }
+
+        function showMessage(type, message) {
+          const alertBox = ui.byId("pageAlert");
+          const errorBox = ui.byId("pageError");
+          const successBox = ui.byId("pageSuccess");
+
+          ui.hideElement(alertBox);
+          ui.hideElement(errorBox);
+          ui.hideElement(successBox);
+
+          if (type === "error") {
+            errorBox.textContent = message;
+            ui.showElement(errorBox);
+            return;
+          }
+
+          if (type === "success") {
+            successBox.textContent = message;
+            ui.showElement(successBox);
+            return;
+          }
+
+          alertBox.textContent = message;
+          ui.showElement(alertBox);
+        }
+
+        function clearMessages() {
+          ui.hideElement(ui.byId("pageAlert"));
+          ui.hideElement(ui.byId("pageError"));
+          ui.hideElement(ui.byId("pageSuccess"));
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+        }
+
+        function renderRegions() {
+          const regionSelect = ui.byId("regionId");
+          regionSelect.innerHTML = `
+            <option value="">Select region</option>
+            ${state.regions
+              .map(
+                (region) => `
+                  <option value="${region.id}" ${region.id === state.order?.region_id ? "selected" : ""}>
+                    ${ui.escapeHtml(region.name)}
+                  </option>
+                `
+              )
+              .join("")}
+          `;
+        }
+
+        function fillFormFromOrder() {
+          const order = state.order;
+          if (!order) return;
+
+          ui.byId("tableNo").value = order.table_no || "";
+          ui.byId("clientName").value = order.client_name || "";
+          ui.byId("phoneNo").value = order.phone_no || "";
+          ui.byId("email").value = order.email || "";
+          ui.byId("companyName").value = order.company_name || "";
+          ui.byId("jobTitle").value = order.job_title || "";
+          ui.byId("note").value = order.note || "";
+
+          renderRegions();
+        }
+
+        function populateItemsFromOrder() {
+          const items = Array.isArray(state.order?.order_items) ? state.order.order_items : [];
+          state.selectedItems = items.map((item) => ({
+            product_id: item.product_id,
+            product_name: item.products?.name || "Item",
+            category_code: item.products?.categories?.code || "",
+            category_name: item.products?.categories?.name || "-",
+            subcategory_id: item.products?.subcategory_id || item.subcategory_id || "",
+            subcategory_name: item.products?.subcategories?.name || "-",
+            qty: item.qty,
+            unit: item.unit || item.products?.unit || "Piece",
+          }));
+        }
+
+        function getActiveProducts() {
+          return state.productsByCategory[state.activeCategory] || [];
+        }
+
+        function renderSubcategoryFilter() {
+          const products = getActiveProducts();
+          const subcategoryMap = new Map();
+
+          products.forEach((product) => {
+            const subId = product.subcategory_id;
+            const subName = product.subcategories?.name || "Uncategorized";
+            if (!subcategoryMap.has(subId)) {
+              subcategoryMap.set(subId, subName);
+            }
+          });
+
+          const subcategoryFilter = ui.byId("subcategoryFilter");
+          subcategoryFilter.innerHTML = `
+            <option value="">All subcategories</option>
+            ${Array.from(subcategoryMap.entries())
+              .map(
+                ([id, name]) => `
+                  <option value="${id}">${ui.escapeHtml(name)}</option>
+                `
+              )
+              .join("")}
+          `;
+        }
+
+        function renderProducts() {
+          const productSelect = ui.byId("productId");
+          const subcategoryFilterValue = ui.byId("subcategoryFilter").value;
+          const allProducts = getActiveProducts();
+
+          const filteredProducts = subcategoryFilterValue
+            ? allProducts.filter((item) => item.subcategory_id === subcategoryFilterValue)
+            : allProducts;
+
+          productSelect.innerHTML = `
+            <option value="">Select product</option>
+            ${filteredProducts
+              .map(
+                (product) => `
+                  <option value="${product.id}">
+                    ${ui.escapeHtml(product.name)}
+                  </option>
+                `
+              )
+              .join("")}
+          `;
+
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+        }
+
+        function updateProductInfo() {
+          const productId = ui.byId("productId").value;
+          const product = getActiveProducts().find((item) => item.id === productId);
+
+          if (!product) {
+            ui.byId("productInfo").value = "";
+            ui.byId("unit").value = "Piece";
+            return;
+          }
+
+          const subcategoryName = product.subcategories?.name || "-";
+          const categoryName = product.categories?.name || ui.categoryToLabel(state.activeCategory);
+
+          ui.byId("productInfo").value = `${categoryName} / ${subcategoryName} / Unit: ${product.unit}`;
+          ui.byId("unit").value = product.unit || "Piece";
+        }
+
+        function renderSelectedItems() {
+          const host = ui.byId("selectedItemsWrap");
+
+          if (!state.selectedItems.length) {
+            host.innerHTML = ui.renderEmptyState("No items selected yet.");
+            renderHeaderStats();
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory</th>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Unit</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.selectedItems
+                    .map(
+                      (item, index) => `
+                        <tr>
+                          <td>${ui.escapeHtml(item.category_name)}</td>
+                          <td>${ui.escapeHtml(item.subcategory_name)}</td>
+                          <td><strong>${ui.escapeHtml(item.product_name)}</strong></td>
+                          <td>${ui.escapeHtml(String(item.qty))}</td>
+                          <td>${ui.escapeHtml(item.unit)}</td>
+                          <td>
+                            <div class="table-actions">
+                              <button
+                                type="button"
+                                class="btn btn--danger btn--sm"
+                                data-remove-index="${index}"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-remove-index]", host).forEach((button) => {
+            button.addEventListener("click", function () {
+              const index = Number(this.getAttribute("data-remove-index"));
+              state.selectedItems.splice(index, 1);
+              renderSelectedItems();
+            });
+          });
+
+          renderHeaderStats();
+        }
+
+        async function loadProductsForCategory(categoryCode) {
+          if (state.productsByCategory[categoryCode]?.length) {
+            renderSubcategoryFilter();
+            renderProducts();
+            return;
+          }
+
+          state.productsByCategory[categoryCode] = await app.fetchProductsByCategory(categoryCode);
+          renderSubcategoryFilter();
+          renderProducts();
+        }
+
+        function setActiveCategory(categoryCode) {
+          state.activeCategory = categoryCode;
+
+          ui.qsa("[data-category]").forEach((button) => {
+            button.classList.toggle(
+              "is-active",
+              button.getAttribute("data-category") === categoryCode
+            );
+          });
+
+          ui.byId("subcategoryFilter").value = "";
+          ui.byId("productId").value = "";
+          ui.byId("qty").value = "";
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+
+          loadProductsForCategory(categoryCode);
+        }
+
+        function addProductItem() {
+          clearMessages();
+
+          const productId = ui.byId("productId").value;
+          const qtyValue = ui.byId("qty").value;
+          const qty = Number(qtyValue);
+
+          if (!productId) {
+            showMessage("error", "Please select a product.");
+            return;
+          }
+
+          if (!qty || qty <= 0) {
+            showMessage("error", "Please enter a valid quantity greater than zero.");
+            return;
+          }
+
+          const product = getActiveProducts().find((item) => item.id === productId);
+          if (!product) {
+            showMessage("error", "Selected product was not found.");
+            return;
+          }
+
+          const duplicateIndex = state.selectedItems.findIndex(
+            (item) => item.product_id === product.id
+          );
+
+          if (duplicateIndex >= 0) {
+            state.selectedItems[duplicateIndex].qty =
+              Number(state.selectedItems[duplicateIndex].qty) + qty;
+          } else {
+            state.selectedItems.push({
+              product_id: product.id,
+              product_name: product.name,
+              category_code: product.categories?.code || state.activeCategory,
+              category_name:
+                product.categories?.name || ui.categoryToLabel(state.activeCategory),
+              subcategory_id: product.subcategory_id,
+              subcategory_name: product.subcategories?.name || "-",
+              qty,
+              unit: product.unit || "Piece",
+            });
+          }
+
+          ui.byId("productId").value = "";
+          ui.byId("qty").value = "";
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+
+          renderSelectedItems();
+          showMessage("info", "Item added to the order list.");
+        }
+
+        function validateForm() {
+          const tableNo = ui.byId("tableNo").value.trim();
+          const clientName = ui.byId("clientName").value.trim();
+          const phoneNo = ui.byId("phoneNo").value.trim();
+          const email = ui.byId("email").value.trim();
+          const companyName = ui.byId("companyName").value.trim();
+          const jobTitle = ui.byId("jobTitle").value.trim();
+          const regionId = ui.byId("regionId").value;
+
+          if (!tableNo) return "Table No is required.";
+          if (!clientName) return "Client Name is required.";
+          if (!phoneNo) return "Phone No is required.";
+          if (!companyName) return "Company Name is required.";
+          if (!jobTitle) return "Job Title is required.";
+          if (!regionId) return "Region is required.";
+
+          if (email) {
+            const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailPattern.test(email)) {
+              return "Please enter a valid email address.";
+            }
+          }
+
+          if (!state.selectedItems.length) {
+            return "Please add at least one product item.";
+          }
+
+          return "";
+        }
+
+        async function handleSubmit(event) {
+          event.preventDefault();
+          clearMessages();
+
+          const validationMessage = validateForm();
+          if (validationMessage) {
+            showMessage("error", validationMessage);
+            return;
+          }
+
+          const saveBtn = ui.byId("saveOrderBtn");
+          saveBtn.disabled = true;
+          saveBtn.textContent = "Saving...";
+
+          try {
+            const payload = {
+              table_no: ui.byId("tableNo").value.trim(),
+              client_name: ui.byId("clientName").value.trim(),
+              phone_no: ui.byId("phoneNo").value.trim(),
+              email: ui.byId("email").value.trim() || null,
+              company_name: ui.byId("companyName").value.trim(),
+              job_title: ui.byId("jobTitle").value.trim(),
+              note: ui.byId("note").value.trim(),
+              region_id: ui.byId("regionId").value,
+            };
+
+            const itemsPayload = state.selectedItems.map((item) => ({
+              product_id: item.product_id,
+              qty: item.qty,
+              unit: item.unit,
+            }));
+
+            await app.updateOrder(state.orderId, payload, itemsPayload);
+
+            showMessage("success", `Order ${state.order.order_no} updated successfully.`);
+
+            setTimeout(() => {
+              window.location.href = "/sales/my-orders.html";
+            }, 1200);
+          } catch (error) {
+            console.error("[EBS Ordering] Edit order error:", error);
+            showMessage("error", error.message || "Failed to update order.");
+          } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Save Changes";
+          }
+        }
+
+        async function initialize() {
+          state.orderId = ui.getQueryParam("orderId");
+
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Edit Order",
+              subtitle: "Update a submitted order before it is confirmed.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["sales_manager"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          if (!state.orderId) {
+            ui.setHtml(
+              "#pageBody",
+              `<div class="section-stack">
+                <div class="alert alert--error">Missing orderId. Please go back to My Orders.</div>
+                <a href="/sales/my-orders.html" class="btn btn--secondary">Back to My Orders</a>
+              </div>`
+            );
+            return;
+          }
+
+          // Load order
+          state.order = await app.fetchOrderDetails(state.orderId);
+
+          if (!state.order) {
+            ui.setHtml(
+              "#pageBody",
+              `<div class="section-stack">
+                <div class="alert alert--error">Order not found.</div>
+                <a href="/sales/my-orders.html" class="btn btn--secondary">Back to My Orders</a>
+              </div>`
+            );
+            return;
+          }
+
+          if (state.order.status !== OrderStatuses.SUBMITTED) {
+            ui.setHtml(
+              "#pageBody",
+              `<div class="section-stack">
+                <div class="alert alert--error">
+                  Order ${ui.escapeHtml(state.order.order_no)} cannot be edited because its current status is
+                  "${ui.statusToLabel(state.order.status)}". Only submitted orders can be edited.
+                </div>
+                <a href="/sales/my-orders.html" class="btn btn--secondary">Back to My Orders</a>
+              </div>`
+            );
+            return;
+          }
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("Edit Order", `Editing ${state.order.order_no}`);
+
+          // Render hero and stats
+          ui.setHtml("#heroWrap", buildHeroBanner());
+          renderHeaderStats();
+
+          // Load regions and pre-fill
+          state.regions = await app.fetchRegions();
+          fillFormFromOrder();
+
+          // Pre-load products and populate from existing items
+          await loadProductsForCategory(ProductCategories.GRACE);
+          await loadProductsForCategory(ProductCategories.RAW_MATERIAL);
+          populateItemsFromOrder();
+          renderSelectedItems();
+
+          // Wire product selector events
+          ui.qsa("[data-category]").forEach((button) => {
+            button.addEventListener("click", function () {
+              setActiveCategory(this.getAttribute("data-category"));
+            });
+          });
+
+          ui.byId("subcategoryFilter").addEventListener("change", renderProducts);
+          ui.byId("productId").addEventListener("change", updateProductInfo);
+          ui.byId("addProductBtn").addEventListener("click", addProductItem);
+          ui.byId("editOrderForm").addEventListener("submit", handleSubmit);
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

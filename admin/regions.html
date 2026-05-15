@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Regions Management</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, supabase, toast } = window.EBSOrdering;
+
+        const state = {
+          profile: null,
+          regions: [],
+          filteredRegions: [],
+          searchText: "",
+          activeFilter: "",
+        };
+
+        function getActiveRegionsCount() {
+          return state.regions.filter((x) => x.is_active).length;
+        }
+
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Regions<br />Management Hub</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Maintain the regions used by the ordering system
+                    as the location reference for all sales orders.
+                  </p>
+                  <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                    Refresh Regions
+                  </button>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Regions</div>
+                <div class="kpi-card__value">${state.regions.length}</div>
+                <div class="kpi-card__meta">Total configured regions</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Active Regions</div>
+                <div class="kpi-card__value">${getActiveRegionsCount()}</div>
+                <div class="kpi-card__meta">Enabled in live workflow</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Inactive Regions</div>
+                <div class="kpi-card__value">${state.regions.length - getActiveRegionsCount()}</div>
+                <div class="kpi-card__meta">Disabled from order forms</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Coverage Rate</div>
+                <div class="kpi-card__value">${
+                  state.regions.length
+                    ? Math.round((getActiveRegionsCount() / state.regions.length) * 100) + "%"
+                    : "—"
+                }</div>
+                <div class="kpi-card__meta">Active / total ratio</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildLocationSummary() {
+          return `
+            <div
+              style="
+                display:grid;
+                grid-template-columns:1.35fr .65fr;
+                gap:18px;
+                align-items:stretch;
+              "
+              class="regions-summary-grid"
+            >
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Regional Coverage</h3>
+                      <p class="card__subtitle">Operational regions in the system</p>
+                    </div>
+                    <div class="auth-chip">Live</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="regionsFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                          <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                        </linearGradient>
+                      </defs>
+
+                      <g stroke="#dbe6f5" stroke-width="1">
+                        <line x1="40" y1="25" x2="720" y2="25"></line>
+                        <line x1="40" y1="75" x2="720" y2="75"></line>
+                        <line x1="40" y1="125" x2="720" y2="125"></line>
+                        <line x1="40" y1="175" x2="720" y2="175"></line>
+                        <line x1="40" y1="225" x2="720" y2="225"></line>
+                      </g>
+
+                      <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                        <text x="40" y="242">North</text>
+                        <text x="165" y="242">East</text>
+                        <text x="290" y="242">West</text>
+                        <text x="415" y="242">South</text>
+                        <text x="540" y="242">Center</text>
+                      </g>
+
+                      <path
+                        d="M40 186 L165 148 L290 132 L415 160 L540 118 L540 225 L40 225 Z"
+                        fill="url(#regionsFill)">
+                      </path>
+
+                      <path
+                        d="M40 186 L165 148 L290 132 L415 160 L540 118"
+                        fill="none"
+                        stroke="#2f63d7"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round">
+                      </path>
+
+                      <g fill="#2f63d7">
+                        <circle cx="40" cy="186" r="6"></circle>
+                        <circle cx="165" cy="148" r="6"></circle>
+                        <circle cx="290" cy="132" r="6"></circle>
+                        <circle cx="415" cy="160" r="6"></circle>
+                        <circle cx="540" cy="118" r="7"></circle>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Region Mix</h3>
+                      <p class="card__subtitle">Active vs inactive breakdown</p>
+                    </div>
+                  </div>
+
+                  <div class="auth-ring" style="margin-top:0;">
+                    <div class="auth-ring__center">
+                      <div>
+                        <div class="auth-ring__value">${state.regions.length}</div>
+                        <div class="auth-ring__label">Regions</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="auth-legend">
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#22b573;"></span>
+                        <span>Active</span>
+                      </div>
+                      <strong>${getActiveRegionsCount()}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#ef5b5b;"></span>
+                        <span>Inactive</span>
+                      </div>
+                      <strong>${state.regions.length - getActiveRegionsCount()}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              ${buildHeroBanner()}
+
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Region Management</h2>
+                  <p class="card__subtitle">
+                    Add and update regions used in the sales order form.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  <div class="auth-quick-grid">
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#e8f0ff;color:#2f63d7;">🗺️</div>
+                      <div class="auth-quick-card__title">Region Setup</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#def7ea;color:#1ca263;">✅</div>
+                      <div class="auth-quick-card__title">Active Coverage</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#efe8ff;color:#8d63ff;">📍</div>
+                      <div class="auth-quick-card__title">Location Hierarchy</div>
+                    </div>
+
+                    <div class="auth-quick-card">
+                      <div class="auth-quick-card__icon" style="background:#fff2d8;color:#d28a00;">📊</div>
+                      <div class="auth-quick-card__title">Coverage Rate</div>
+                    </div>
+                  </div>
+
+                  <form id="regionForm" class="section-stack" novalidate>
+                    <input type="hidden" id="regionId" />
+
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="regionName">
+                          Region Name <span class="required-mark">*</span>
+                        </label>
+                        <input
+                          id="regionName"
+                          type="text"
+                          placeholder="Enter region name"
+                          required
+                        />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="regionIsActive">Status</label>
+                        <select id="regionIsActive">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+
+                      <div class="form-group" style="display:flex;align-items:flex-end;">
+                        <div class="toolbar__right" style="width:100%;justify-content:flex-end;">
+                          <button type="button" id="resetRegionFormBtn" class="btn btn--secondary">
+                            Reset
+                          </button>
+                          <button type="submit" id="saveRegionBtn" class="btn btn--primary">
+                            Save Region
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Regions Directory</h2>
+                  <p class="card__subtitle">
+                    All configured regions available for order forms.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  ${buildLocationSummary()}
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input
+                          id="searchInput"
+                          type="text"
+                          placeholder="Search by region name..."
+                        />
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="activeFilter">Status</label>
+                        <select id="activeFilter">
+                          <option value="">All</option>
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="toolbar__right">
+                      <button type="button" id="clearFiltersBtn" class="btn btn--ghost">
+                        Clear Filters
+                      </button>
+                      <button type="button" id="refreshBtn" class="btn btn--primary">
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="regionsCount" class="text-muted"></div>
+                  <div id="regionsWrap"></div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        function clearError() {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function showSuccess(message) {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = message || "Operation completed successfully.";
+          ui.showElement(box);
+        }
+
+        function clearSuccess() {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function resetRegionForm() {
+          ui.byId("regionId").value = "";
+          ui.byId("regionForm").reset();
+          ui.byId("regionIsActive").value = "true";
+          ui.byId("saveRegionBtn").textContent = "Save Region";
+        }
+
+        function clearFilters() {
+          state.searchText = "";
+          state.activeFilter = "";
+          ui.byId("searchInput").value = "";
+          ui.byId("activeFilter").value = "";
+          renderAll();
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+        }
+
+        function buildRegionStatusBadge(region) {
+          return region.is_active
+            ? `<span class="badge badge--delivered">Active</span>`
+            : `<span class="badge badge--cancelled">Inactive</span>`;
+        }
+
+        function applyFilters() {
+          const search = state.searchText.trim().toLowerCase();
+          const active = state.activeFilter;
+
+          state.filteredRegions = state.regions.filter((region) => {
+            if (active === "active" && !region.is_active) return false;
+            if (active === "inactive" && region.is_active) return false;
+
+            if (!search) return true;
+
+            return region.name.toLowerCase().includes(search);
+          });
+        }
+
+        function renderRegionsCount() {
+          const total = state.filteredRegions.length;
+          const full = state.regions.length;
+          ui.setText(
+            "#regionsCount",
+            total === full ? `Total regions: ${full}` : `Showing ${total} of ${full} regions`
+          );
+        }
+
+        function renderAll() {
+          applyFilters();
+          renderHeaderStats();
+          renderRegionsCount();
+          renderRegionsTable();
+
+          const summaryHost = ui.qs(".regions-summary-grid");
+          if (summaryHost) {
+            summaryHost.outerHTML = buildLocationSummary();
+          }
+        }
+
+        async function loadRegions() {
+          clearError();
+          clearSuccess();
+
+          const { data, error } = await supabase
+            .from("regions")
+            .select("id, name, is_active, created_at, updated_at")
+            .order("name", { ascending: true });
+
+          if (error) {
+            console.error("[EBS Ordering] Load regions error:", error);
+            showError("Failed to load regions.");
+            return;
+          }
+
+          state.regions = data || [];
+          renderAll();
+        }
+
+        function renderRegionsTable() {
+          const host = ui.byId("regionsWrap");
+          if (!host) return;
+
+          if (!state.filteredRegions.length) {
+            host.innerHTML = ui.renderEmptyState("No regions found.", {
+              icon: "🗺️",
+              subtitle: "Try adjusting your filters or add a new region above.",
+            });
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Region Name</th>
+                    <th>Status</th>
+                    <th>Updated At</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.filteredRegions
+                    .map(
+                      (region) => `
+                        <tr>
+                          <td><strong>${ui.escapeHtml(region.name)}</strong></td>
+                          <td>${buildRegionStatusBadge(region)}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(region.updated_at))}</td>
+                          <td>
+                            <div class="table-actions">
+                              <button
+                                type="button"
+                                class="btn btn--secondary btn--sm"
+                                data-edit-region-id="${region.id}"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                class="btn ${region.is_active ? "btn--danger" : "btn--success"} btn--sm"
+                                data-toggle-region-id="${region.id}"
+                              >
+                                ${region.is_active ? "Deactivate" : "Activate"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-edit-region-id]", host).forEach((button) => {
+            button.addEventListener("click", function () {
+              const regionId = this.getAttribute("data-edit-region-id");
+              const region = state.regions.find((x) => x.id === regionId);
+              if (!region) return;
+
+              ui.byId("regionId").value = region.id;
+              ui.byId("regionName").value = region.name || "";
+              ui.byId("regionIsActive").value = String(region.is_active);
+              ui.byId("saveRegionBtn").textContent = "Update Region";
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+          });
+
+          ui.qsa("[data-toggle-region-id]", host).forEach((button) => {
+            button.addEventListener("click", async function () {
+              const regionId = this.getAttribute("data-toggle-region-id");
+              const region = state.regions.find((x) => x.id === regionId);
+              if (!region) return;
+
+              const nextValue = !region.is_active;
+
+              const { error } = await supabase
+                .from("regions")
+                .update({ is_active: nextValue })
+                .eq("id", region.id);
+
+              if (error) {
+                console.error("[EBS Ordering] Toggle region status error:", error);
+                toast.error(error.message || "Failed to update region status.");
+                return;
+              }
+
+              toast.success(
+                `Region "${region.name}" is now ${nextValue ? "Active" : "Inactive"}.`
+              );
+              await loadRegions();
+            });
+          });
+        }
+
+        async function handleRegionSubmit(event) {
+          event.preventDefault();
+          clearError();
+          clearSuccess();
+
+          const regionId = ui.byId("regionId").value;
+          const name = ui.byId("regionName").value.trim();
+
+          if (!name) {
+            showError("Region name is required.");
+            return;
+          }
+
+          const payload = {
+            name,
+            is_active: ui.byId("regionIsActive").value === "true",
+          };
+
+          const button = ui.byId("saveRegionBtn");
+          const originalText = button.textContent;
+
+          try {
+            button.disabled = true;
+            button.textContent = regionId ? "Updating..." : "Saving...";
+
+            let error = null;
+
+            if (regionId) {
+              ({ error } = await supabase
+                .from("regions")
+                .update(payload)
+                .eq("id", regionId));
+            } else {
+              ({ error } = await supabase
+                .from("regions")
+                .insert(payload));
+            }
+
+            if (error) {
+              console.error("[EBS Ordering] Save region error:", error);
+              showError(error.message || "Failed to save region.");
+              toast.error(error.message || "Failed to save region.");
+              return;
+            }
+
+            const successMsg = regionId
+              ? `Region "${name}" updated successfully.`
+              : `Region "${name}" created successfully.`;
+
+            toast.success(successMsg);
+            resetRegionForm();
+            await loadRegions();
+          } finally {
+            button.disabled = false;
+            button.textContent = originalText;
+          }
+        }
+
+        function wireEvents() {
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("activeFilter").addEventListener("change", function () {
+            state.activeFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("clearFiltersBtn").addEventListener("click", clearFilters);
+
+          ui.byId("refreshBtn").addEventListener("click", async function () {
+            await loadRegions();
+            toast.success("Region data refreshed.");
+          });
+
+          ui.byId("heroRefreshBtn").addEventListener("click", async function () {
+            await loadRegions();
+            toast.success("Region data refreshed.");
+          });
+
+          ui.byId("resetRegionFormBtn").addEventListener("click", resetRegionForm);
+          ui.byId("regionForm").addEventListener("submit", handleRegionSubmit);
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Regions Management",
+              subtitle: "Manage regions used as location references for all sales orders.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["admin"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle(
+            "Regions Management",
+            "Manage regions used as location references for all sales orders."
+          );
+
+          wireEvents();
+          await loadRegions();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

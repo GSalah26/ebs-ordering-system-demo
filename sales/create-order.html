@@ -1,0 +1,930 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Create Order</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants } = window.EBSOrdering;
+        const { ProductCategories, OrderTypes, VisitReasons } = constants;
+
+        const state = {
+          categories: [],
+          regions: [],
+          activeCategory: ProductCategories.GRACE,
+          productsByCategory: {
+            grace: [],
+            rawmaterial: [],
+          },
+          selectedItems: [],
+          profile: null,
+          isVisitOnly: false,
+        };
+
+        function getTotalItemsCount() {
+          return state.selectedItems.length;
+        }
+
+        function getTotalQty() {
+          return state.selectedItems.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+        }
+
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Create New<br />Sales Order</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Capture customer details, select bakery products, and submit a complete order
+                    to the operational workflow.
+                  </p>
+                  <a href="/sales/my-orders.html" class="btn btn--secondary">View My Orders</a>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Order Type</div>
+                <div style="margin-top:10px;">
+                  ${state.isVisitOnly
+                    ? `<span class="badge badge--visit-only">Visit Only</span>`
+                    : `<span class="badge badge--submitted">Normal</span>`}
+                </div>
+                <div class="kpi-card__meta">${state.isVisitOnly ? "No products required" : "Standard product order"}</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Selected Items</div>
+                <div class="kpi-card__value">${state.isVisitOnly ? "-" : getTotalItemsCount()}</div>
+                <div class="kpi-card__meta">Distinct products added</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Total Qty</div>
+                <div class="kpi-card__value">${state.isVisitOnly ? "-" : getTotalQty()}</div>
+                <div class="kpi-card__meta">Combined requested quantity</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Submit Status</div>
+                <div style="margin-top:10px;">
+                  ${state.isVisitOnly
+                    ? `<span class="badge badge--feedback-completed">Feedback Completed</span>`
+                    : `<span class="badge badge--submitted">Submitted</span>`}
+                </div>
+                <div class="kpi-card__meta">${state.isVisitOnly ? "Closes immediately" : "Enters waiter queue"}</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildProductSelectionSummary() {
+          return `
+            <div
+              style="
+                display:grid;
+                grid-template-columns:1.35fr .65fr;
+                gap:18px;
+                align-items:stretch;
+              "
+              class="sales-create-summary-grid"
+            >
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Order Build Flow</h3>
+                      <p class="card__subtitle">Customer data, location, and products</p>
+                    </div>
+                    <div class="auth-chip">Live</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="createOrderFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                          <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                        </linearGradient>
+                      </defs>
+
+                      <g stroke="#dbe6f5" stroke-width="1">
+                        <line x1="40" y1="25" x2="720" y2="25"></line>
+                        <line x1="40" y1="75" x2="720" y2="75"></line>
+                        <line x1="40" y1="125" x2="720" y2="125"></line>
+                        <line x1="40" y1="175" x2="720" y2="175"></line>
+                        <line x1="40" y1="225" x2="720" y2="225"></line>
+                      </g>
+
+                      <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                        <text x="40" y="242">Client</text>
+                        <text x="165" y="242">Location</text>
+                        <text x="290" y="242">Category</text>
+                        <text x="415" y="242">Products</text>
+                        <text x="540" y="242">Submit</text>
+                      </g>
+
+                      <path
+                        d="M40 188 L165 156 L290 130 L415 108 L540 82 L540 225 L40 225 Z"
+                        fill="url(#createOrderFill)">
+                      </path>
+
+                      <path
+                        d="M40 188 L165 156 L290 130 L415 108 L540 82"
+                        fill="none"
+                        stroke="#2f63d7"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round">
+                      </path>
+
+                      <g fill="#2f63d7">
+                        <circle cx="40" cy="188" r="6"></circle>
+                        <circle cx="165" cy="156" r="6"></circle>
+                        <circle cx="290" cy="130" r="6"></circle>
+                        <circle cx="415" cy="108" r="6"></circle>
+                        <circle cx="540" cy="82" r="7"></circle>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Order Snapshot</h3>
+                      <p class="card__subtitle">Current cart composition</p>
+                    </div>
+                  </div>
+
+                  <div class="auth-ring" style="margin-top:0;">
+                    <div class="auth-ring__center">
+                      <div>
+                        <div class="auth-ring__value">${getTotalItemsCount()}</div>
+                        <div class="auth-ring__label">Items</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="auth-legend">
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#2f63d7;"></span>
+                        <span>Grace</span>
+                      </div>
+                      <strong>${state.selectedItems.filter((x) => x.category_code === ProductCategories.GRACE).length}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#f3b422;"></span>
+                        <span>Raw Material</span>
+                      </div>
+                      <strong>${state.selectedItems.filter((x) => x.category_code === ProductCategories.RAW_MATERIAL).length}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#22b573;"></span>
+                        <span>Total Qty</span>
+                      </div>
+                      <strong>${getTotalQty()}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageAlert" class="alert alert--info hidden"></div>
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              ${buildHeroBanner()}
+
+              <div id="headerStatsWrap"></div>
+
+              <form id="createOrderForm" class="section-stack" novalidate>
+
+                <!-- Visit Only Toggle -->
+                <section class="card" style="border-left:4px solid #7a4ef7;">
+                  <div class="card__body">
+                    <div class="toolbar">
+                      <div class="toolbar__left" style="gap:14px;align-items:center;">
+                        <label class="toggle-switch" style="cursor:pointer;display:flex;align-items:center;gap:10px;margin:0;">
+                          <input type="checkbox" id="visitOnlyToggle" style="width:0;height:0;opacity:0;position:absolute;" />
+                          <span id="toggleTrack" style="
+                            display:inline-block;width:44px;height:24px;border-radius:12px;
+                            background:#cbd5e1;transition:background .2s;position:relative;flex-shrink:0;
+                          ">
+                            <span id="toggleThumb" style="
+                              position:absolute;top:3px;left:3px;width:18px;height:18px;
+                              border-radius:50%;background:#fff;transition:left .2s;
+                              box-shadow:0 1px 4px rgba(0,0,0,.25);
+                            "></span>
+                          </span>
+                          <div>
+                            <strong style="font-size:1rem;">Visit Only</strong>
+                            <div class="text-muted" style="font-size:.82rem;margin-top:2px;">
+                              No products — record a customer visit without placing a product order
+                            </div>
+                          </div>
+                        </label>
+                      </div>
+
+                      <div id="visitReasonWrap" class="toolbar__right hidden" style="min-width:220px;">
+                        <div class="form-group" style="margin:0;">
+                          <label for="visitReason">Visit Reason <span class="required-mark">*</span></label>
+                          <select id="visitReason">
+                            <option value="">Select reason</option>
+                            <option value="customer_data">Customer Data</option>
+                            <option value="marketing_visit">Marketing Visit</option>
+                            <option value="complaint">Complaint</option>
+                            <option value="sampling">Sampling</option>
+                            <option value="follow_up">Follow Up</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card">
+                  <div class="card__header">
+                    <h2 class="card__title">Client Information</h2>
+                    <p class="card__subtitle">Enter the customer and location details for the new order.</p>
+                  </div>
+                  <div class="card__body">
+                    <div class="form-grid form-grid--2">
+                      <div class="form-group">
+                        <label for="salespersonCode">Salesperson Code</label>
+                        <input id="salespersonCode" name="salespersonCode" type="text" readonly />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="eventDate">Event Date</label>
+                        <input id="eventDate" name="eventDate" type="date" readonly />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="orderTime">Order Time <span class="badge badge--info" style="font-size:.75rem;vertical-align:middle;">Auto</span></label>
+                        <input id="orderTime" name="orderTime" type="text" readonly
+                          title="Automatically recorded when this page was opened — cannot be changed" />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="tableNo">Table No <span class="required-mark">*</span></label>
+                        <input id="tableNo" name="tableNo" type="text" placeholder="Enter table number" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="clientName">Client Name <span class="required-mark">*</span></label>
+                        <input id="clientName" name="clientName" type="text" placeholder="Enter client name" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="phoneNo">Phone No <span class="required-mark">*</span></label>
+                        <input id="phoneNo" name="phoneNo" type="text" placeholder="Enter phone number" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="email">Email</label>
+                        <input id="email" name="email" type="email" placeholder="Enter email (optional)" />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="companyName">Company Name <span class="required-mark">*</span></label>
+                        <input id="companyName" name="companyName" type="text" placeholder="Enter company name" required />
+                      </div>
+
+                      <div class="form-group">
+                        <label for="jobTitle">Job Title <span class="required-mark">*</span></label>
+                        <input id="jobTitle" name="jobTitle" type="text" placeholder="Enter job title" required />
+                      </div>
+                    </div>
+
+                    <div class="form-grid form-grid--2" style="margin-top:18px;">
+                      <div class="form-group">
+                        <label for="regionId">Region <span class="required-mark">*</span></label>
+                        <select id="regionId" name="regionId" required>
+                          <option value="">Select region</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top:18px;">
+                      <label for="note">Note</label>
+                      <textarea id="note" name="note" placeholder="Add any optional notes"></textarea>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card" id="productsSection">
+                  <div class="card__header">
+                    <h2 class="card__title">Add Products</h2>
+                    <p class="card__subtitle">
+                      Select the source category, filter by subcategory, and add products with quantity.
+                    </p>
+                  </div>
+
+                  <div class="card__body section-stack">
+                    ${buildProductSelectionSummary()}
+
+                    <div>
+                      <div class="category-switch" id="categorySwitch">
+                        <button type="button" class="category-option is-active" data-category="grace">
+                          Grace
+                        </button>
+                        <button type="button" class="category-option" data-category="rawmaterial">
+                          Raw Material
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="card" style="box-shadow:none;">
+                      <div class="card__body">
+                        <div class="order-item-row">
+                          <div class="form-group">
+                            <label for="subcategoryFilter">Subcategory</label>
+                            <select id="subcategoryFilter">
+                              <option value="">All subcategories</option>
+                            </select>
+                          </div>
+
+                          <div class="form-group">
+                            <label for="productId">Product <span class="required-mark">*</span></label>
+                            <select id="productId">
+                              <option value="">Select product</option>
+                            </select>
+                          </div>
+
+                          <div class="form-group">
+                            <label for="productInfo">Selected Product Info</label>
+                            <input id="productInfo" type="text" readonly placeholder="Unit and category info will appear here" />
+                          </div>
+
+                          <div class="form-group">
+                            <label for="qty">Qty <span class="required-mark">*</span></label>
+                            <input id="qty" type="number" min="0.01" step="0.01" placeholder="0" />
+                          </div>
+
+                          <div class="form-group">
+                            <label for="unit">Unit</label>
+                            <input id="unit" type="text" value="Piece" readonly />
+                          </div>
+
+                          <div class="order-item-row__remove">
+                            <button id="addProductBtn" type="button" class="btn btn--primary">
+                              Add Item
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 class="mt-0" style="font-size:1rem;">Selected Items</h3>
+                      <div id="selectedItemsWrap"></div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card">
+                  <div class="card__body">
+                    <div class="toolbar">
+                      <div class="toolbar__left">
+                        <div class="text-muted" id="submitStatusLabel">
+                          Status on submit: <strong>Submitted → Waiter Queue</strong>
+                        </div>
+                      </div>
+                      <div class="toolbar__right">
+                        <button type="button" id="resetFormBtn" class="btn btn--secondary">
+                          Reset
+                        </button>
+                        <button type="submit" id="submitOrderBtn" class="btn btn--primary">
+                          Submit Order
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </form>
+            </div>
+          `;
+        }
+
+        function showMessage(type, message) {
+          const alertBox = ui.byId("pageAlert");
+          const errorBox = ui.byId("pageError");
+          const successBox = ui.byId("pageSuccess");
+
+          ui.hideElement(alertBox);
+          ui.hideElement(errorBox);
+          ui.hideElement(successBox);
+
+          if (type === "error") {
+            errorBox.textContent = message;
+            ui.showElement(errorBox);
+            return;
+          }
+
+          if (type === "success") {
+            successBox.textContent = message;
+            ui.showElement(successBox);
+            return;
+          }
+
+          alertBox.textContent = message;
+          ui.showElement(alertBox);
+        }
+
+        function clearMessages() {
+          ui.hideElement(ui.byId("pageAlert"));
+          ui.hideElement(ui.byId("pageError"));
+          ui.hideElement(ui.byId("pageSuccess"));
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+
+          const summaryHost = ui.qs(".sales-create-summary-grid");
+          if (summaryHost) {
+            summaryHost.outerHTML = buildProductSelectionSummary();
+          }
+        }
+
+        function fillStaticFields(profile) {
+          const now = new Date();
+          ui.byId("salespersonCode").value = profile.salesperson_code || "";
+          ui.byId("eventDate").value = now.toISOString().slice(0, 10);
+          ui.byId("orderTime").value = new Intl.DateTimeFormat("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          }).format(now);
+        }
+
+        function renderRegions() {
+          const regionSelect = ui.byId("regionId");
+          regionSelect.innerHTML = `
+            <option value="">Select region</option>
+            ${state.regions
+              .map(
+                (region) => `
+                  <option value="${region.id}">${ui.escapeHtml(region.name)}</option>
+                `
+              )
+              .join("")}
+          `;
+        }
+
+        function getActiveProducts() {
+          return state.productsByCategory[state.activeCategory] || [];
+        }
+
+        function renderSubcategoryFilter() {
+          const products = getActiveProducts();
+          const subcategoryMap = new Map();
+
+          products.forEach((product) => {
+            const subId = product.subcategory_id;
+            const subName = product.subcategories?.name || "Uncategorized";
+            if (!subcategoryMap.has(subId)) {
+              subcategoryMap.set(subId, subName);
+            }
+          });
+
+          const subcategoryFilter = ui.byId("subcategoryFilter");
+          subcategoryFilter.innerHTML = `
+            <option value="">All subcategories</option>
+            ${Array.from(subcategoryMap.entries())
+              .map(
+                ([id, name]) => `
+                  <option value="${id}">${ui.escapeHtml(name)}</option>
+                `
+              )
+              .join("")}
+          `;
+        }
+
+        function renderProducts() {
+          const productSelect = ui.byId("productId");
+          const subcategoryFilterValue = ui.byId("subcategoryFilter").value;
+          const allProducts = getActiveProducts();
+
+          const filteredProducts = subcategoryFilterValue
+            ? allProducts.filter((item) => item.subcategory_id === subcategoryFilterValue)
+            : allProducts;
+
+          productSelect.innerHTML = `
+            <option value="">Select product</option>
+            ${filteredProducts
+              .map(
+                (product) => `
+                  <option value="${product.id}">
+                    ${ui.escapeHtml(product.name)}
+                  </option>
+                `
+              )
+              .join("")}
+          `;
+
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+        }
+
+        function updateProductInfo() {
+          const productId = ui.byId("productId").value;
+          const product = getActiveProducts().find((item) => item.id === productId);
+
+          if (!product) {
+            ui.byId("productInfo").value = "";
+            ui.byId("unit").value = "Piece";
+            return;
+          }
+
+          const subcategoryName = product.subcategories?.name || "-";
+          const categoryName = product.categories?.name || ui.categoryToLabel(state.activeCategory);
+
+          ui.byId("productInfo").value = `${categoryName} / ${subcategoryName} / Unit: ${product.unit}`;
+          ui.byId("unit").value = product.unit || "Piece";
+        }
+
+        function renderSelectedItems() {
+          const host = ui.byId("selectedItemsWrap");
+
+          if (!state.selectedItems.length) {
+            host.innerHTML = ui.renderEmptyState("No items selected yet.");
+            renderHeaderStats();
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory</th>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Unit</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.selectedItems
+                    .map(
+                      (item, index) => `
+                        <tr>
+                          <td>${ui.escapeHtml(item.category_name)}</td>
+                          <td>${ui.escapeHtml(item.subcategory_name)}</td>
+                          <td><strong>${ui.escapeHtml(item.product_name)}</strong></td>
+                          <td>${ui.escapeHtml(item.qty)}</td>
+                          <td>${ui.escapeHtml(item.unit)}</td>
+                          <td>
+                            <div class="table-actions">
+                              <button
+                                type="button"
+                                class="btn btn--danger btn--sm"
+                                data-remove-index="${index}"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-remove-index]", host).forEach((button) => {
+            button.addEventListener("click", function () {
+              const index = Number(this.getAttribute("data-remove-index"));
+              state.selectedItems.splice(index, 1);
+              renderSelectedItems();
+            });
+          });
+
+          renderHeaderStats();
+        }
+
+        async function loadRegions() {
+          state.regions = await app.fetchRegions();
+          renderRegions();
+        }
+
+        async function loadProductsForCategory(categoryCode) {
+          if (state.productsByCategory[categoryCode]?.length) {
+            renderSubcategoryFilter();
+            renderProducts();
+            return;
+          }
+
+          state.productsByCategory[categoryCode] = await app.fetchProductsByCategory(categoryCode);
+          renderSubcategoryFilter();
+          renderProducts();
+        }
+
+        function setActiveCategory(categoryCode) {
+          state.activeCategory = categoryCode;
+
+          ui.qsa("[data-category]").forEach((button) => {
+            button.classList.toggle(
+              "is-active",
+              button.getAttribute("data-category") === categoryCode
+            );
+          });
+
+          ui.byId("subcategoryFilter").value = "";
+          ui.byId("productId").value = "";
+          ui.byId("qty").value = "";
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+
+          loadProductsForCategory(categoryCode);
+          renderHeaderStats();
+        }
+
+        function addProductItem() {
+          clearMessages();
+
+          const productId = ui.byId("productId").value;
+          const qtyValue = ui.byId("qty").value;
+          const qty = Number(qtyValue);
+
+          if (!productId) {
+            showMessage("error", "Please select a product.");
+            return;
+          }
+
+          if (!qty || qty <= 0) {
+            showMessage("error", "Please enter a valid quantity greater than zero.");
+            return;
+          }
+
+          const product = getActiveProducts().find((item) => item.id === productId);
+          if (!product) {
+            showMessage("error", "Selected product was not found.");
+            return;
+          }
+
+          const duplicateIndex = state.selectedItems.findIndex(
+            (item) => item.product_id === product.id
+          );
+
+          if (duplicateIndex >= 0) {
+            state.selectedItems[duplicateIndex].qty =
+              Number(state.selectedItems[duplicateIndex].qty) + qty;
+          } else {
+            state.selectedItems.push({
+              product_id: product.id,
+              product_name: product.name,
+              category_code: product.categories?.code || state.activeCategory,
+              category_name:
+                product.categories?.name || ui.categoryToLabel(state.activeCategory),
+              subcategory_id: product.subcategory_id,
+              subcategory_name: product.subcategories?.name || "-",
+              qty,
+              unit: product.unit || "Piece",
+            });
+          }
+
+          ui.byId("productId").value = "";
+          ui.byId("qty").value = "";
+          ui.byId("productInfo").value = "";
+          ui.byId("unit").value = "Piece";
+
+          renderSelectedItems();
+          showMessage("info", "Item added to the order list.");
+        }
+
+        function validateForm() {
+          const { validate } = ui;
+          const tableNo    = ui.byId("tableNo").value.trim();
+          const clientName = ui.byId("clientName").value.trim();
+          const phoneNo    = ui.byId("phoneNo").value.trim();
+          const email      = ui.byId("email").value.trim();
+          const companyName= ui.byId("companyName").value.trim();
+          const jobTitle   = ui.byId("jobTitle").value.trim();
+          const regionId   = ui.byId("regionId").value;
+
+          if (!tableNo)    return "Table No is required.";
+          if (!validate.maxLength(tableNo, 50)) return "Table No must be 50 characters or less.";
+          if (!clientName) return "Client Name is required.";
+          if (!validate.maxLength(clientName, 150)) return "Client Name must be 150 characters or less.";
+          if (!phoneNo)    return "Phone No is required.";
+          if (!validate.phone(phoneNo)) return "Please enter a valid phone number (7–20 digits).";
+          if (!companyName) return "Company Name is required.";
+          if (!validate.maxLength(companyName, 150)) return "Company Name must be 150 characters or less.";
+          if (!jobTitle)   return "Job Title is required.";
+          if (!validate.maxLength(jobTitle, 100)) return "Job Title must be 100 characters or less.";
+          if (!regionId)   return "Region is required.";
+
+          if (email && !validate.email(email)) {
+            return "Please enter a valid email address.";
+          }
+
+          if (state.isVisitOnly) {
+            const visitReason = ui.byId("visitReason").value;
+            if (!visitReason) return "Visit Reason is required for Visit Only orders.";
+          } else {
+            if (!state.selectedItems.length) {
+              return "Please add at least one product item.";
+            }
+          }
+
+          return "";
+        }
+
+        function applyVisitOnlyMode(enabled) {
+          state.isVisitOnly = enabled;
+
+          const productsSection = ui.byId("productsSection");
+          const visitReasonWrap = ui.byId("visitReasonWrap");
+          const submitLabel     = ui.byId("submitStatusLabel");
+          const toggleTrack     = ui.byId("toggleTrack");
+          const toggleThumb     = ui.byId("toggleThumb");
+
+          if (enabled) {
+            ui.hideElement(productsSection);
+            ui.showElement(visitReasonWrap);
+            if (submitLabel) submitLabel.innerHTML =
+              'Status on submit: <strong>Feedback Completed (instant — no waiter)</strong>';
+            if (toggleTrack) toggleTrack.style.background = "#7a4ef7";
+            if (toggleThumb) toggleThumb.style.left = "23px";
+          } else {
+            ui.showElement(productsSection);
+            ui.hideElement(visitReasonWrap);
+            if (submitLabel) submitLabel.innerHTML =
+              'Status on submit: <strong>Submitted → Waiter Queue</strong>';
+            if (toggleTrack) toggleTrack.style.background = "#cbd5e1";
+            if (toggleThumb) toggleThumb.style.left = "3px";
+          }
+
+          renderHeaderStats();
+        }
+
+        function resetForm() {
+          ui.byId("createOrderForm").reset();
+          fillStaticFields(state.profile);
+          state.selectedItems = [];
+          state.isVisitOnly = false;
+          applyVisitOnlyMode(false);
+          clearMessages();
+          setActiveCategory(ProductCategories.GRACE);
+          renderSelectedItems();
+        }
+
+        async function handleSubmit(event) {
+          event.preventDefault();
+          clearMessages();
+
+          const validationMessage = validateForm();
+          if (validationMessage) {
+            showMessage("error", validationMessage);
+            return;
+          }
+
+          const submitBtn = ui.byId("submitOrderBtn");
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Submitting...";
+
+          try {
+            const basePayload = {
+              table_no:     ui.byId("tableNo").value.trim(),
+              client_name:  ui.byId("clientName").value.trim(),
+              phone_no:     ui.byId("phoneNo").value.trim(),
+              email:        ui.byId("email").value.trim() || null,
+              company_name: ui.byId("companyName").value.trim(),
+              job_title:    ui.byId("jobTitle").value.trim(),
+              note:         ui.byId("note").value.trim(),
+              region_id:    ui.byId("regionId").value,
+              event_date:   ui.byId("eventDate").value,
+            };
+
+            let createdOrder;
+
+            if (state.isVisitOnly) {
+              createdOrder = await app.createVisitOrder({
+                ...basePayload,
+                visit_reason: ui.byId("visitReason").value,
+              });
+              showMessage(
+                "success",
+                `Visit order ${createdOrder.order_no} recorded successfully. Status: Feedback Completed.`
+              );
+            } else {
+              const itemsPayload = state.selectedItems.map((item) => ({
+                product_id: item.product_id,
+                qty: item.qty,
+                unit: item.unit,
+              }));
+              createdOrder = await app.createOrder(basePayload, itemsPayload);
+              showMessage(
+                "success",
+                `Order ${createdOrder.order_no} created successfully.`
+              );
+            }
+
+            setTimeout(() => {
+              window.location.href = "/sales/my-orders.html";
+            }, 1200);
+          } catch (error) {
+            console.error("[EBS Ordering] Create order error:", error);
+            showMessage("error", error.message || "Failed to create order.");
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Submit Order";
+          }
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Create Order",
+              subtitle: "Create a new customer service order.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["sales_manager"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("Create Order", "Create a new customer service order.");
+          fillStaticFields(state.profile);
+          renderSelectedItems();
+
+          await loadRegions();
+          await loadProductsForCategory(ProductCategories.GRACE);
+
+          // Visit Only toggle
+          ui.byId("visitOnlyToggle").addEventListener("change", function () {
+            applyVisitOnlyMode(this.checked);
+          });
+
+          ui.qsa("[data-category]").forEach((button) => {
+            button.addEventListener("click", function () {
+              setActiveCategory(this.getAttribute("data-category"));
+            });
+          });
+
+          ui.byId("subcategoryFilter").addEventListener("change", renderProducts);
+          ui.byId("productId").addEventListener("change", updateProductInfo);
+          ui.byId("addProductBtn").addEventListener("click", addProductItem);
+          ui.byId("resetFormBtn").addEventListener("click", resetForm);
+          ui.byId("createOrderForm").addEventListener("submit", handleSubmit);
+
+          renderHeaderStats();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

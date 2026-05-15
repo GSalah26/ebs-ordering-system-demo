@@ -1,0 +1,507 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Admin Dashboard</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants, supabase } = window.EBSOrdering;
+        const { OrderStatuses } = constants;
+
+        const state = {
+          profile: null,
+          orders: [],
+        };
+
+        function countByStatus(status) {
+          return state.orders.filter((order) => order.status === status).length;
+        }
+
+        function countTodayOrders() {
+          const today = new Date().toISOString().slice(0, 10);
+
+          return state.orders.filter((order) => {
+            const created = order.created_at ? String(order.created_at).slice(0, 10) : "";
+            return created === today;
+          }).length;
+        }
+
+        function getSuccessRate() {
+          if (!state.orders.length) return "0%";
+          const good =
+            countByStatus(OrderStatuses.DELIVERED) +
+            countByStatus(OrderStatuses.FEEDBACK_COMPLETED);
+
+          return `${Math.round((good / state.orders.length) * 100)}%`;
+        }
+
+        function buildChartSvg() {
+          return `
+            <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="ordersFill" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                  <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                </linearGradient>
+              </defs>
+
+              <g stroke="#dbe6f5" stroke-width="1">
+                <line x1="40" y1="25" x2="720" y2="25"></line>
+                <line x1="40" y1="75" x2="720" y2="75"></line>
+                <line x1="40" y1="125" x2="720" y2="125"></line>
+                <line x1="40" y1="175" x2="720" y2="175"></line>
+                <line x1="40" y1="225" x2="720" y2="225"></line>
+              </g>
+
+              <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                <text x="38" y="242">Sat</text>
+                <text x="140" y="242">Sun</text>
+                <text x="245" y="242">Mon</text>
+                <text x="347" y="242">Tue</text>
+                <text x="450" y="242">Wed</text>
+                <text x="555" y="242">Thu</text>
+                <text x="660" y="242">Fri</text>
+              </g>
+
+              <path
+                d="M40 198 L140 162 L245 165 L347 108 L450 126 L555 84 L660 72 L660 225 L40 225 Z"
+                fill="url(#ordersFill)">
+              </path>
+
+              <path
+                d="M40 198 L140 162 L245 165 L347 108 L450 126 L555 84 L660 72"
+                fill="none"
+                stroke="#2f63d7"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-linejoin="round">
+              </path>
+
+              <g fill="#2f63d7">
+                <circle cx="40" cy="198" r="6"></circle>
+                <circle cx="140" cy="162" r="6"></circle>
+                <circle cx="245" cy="165" r="6"></circle>
+                <circle cx="347" cy="108" r="6"></circle>
+                <circle cx="450" cy="126" r="6"></circle>
+                <circle cx="555" cy="84" r="6"></circle>
+                <circle cx="660" cy="72" r="7"></circle>
+              </g>
+            </svg>
+          `;
+        }
+
+        function buildActivityItem(icon, bg, title, subtitle, badgeHtml) {
+          return `
+            <div class="dashboard-activity-item">
+              <div class="dashboard-activity-icon" style="background:${bg};">${icon}</div>
+              <div class="dashboard-activity-body">
+                <strong>${title}</strong>
+                <span>${subtitle}</span>
+              </div>
+              <div>${badgeHtml}</div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          const totalOrders = state.orders.length;
+          const waiterConfirmed = countByStatus(OrderStatuses.WAITER_CONFIRMED);
+          const submitted = countByStatus(OrderStatuses.SUBMITTED);
+          const successRate = getSuccessRate();
+
+          const recentOrders = [...state.orders]
+            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+            .slice(0, 5);
+
+          return `
+            <div class="section-stack">
+              <div id="pageError" class="alert alert--error hidden"></div>
+
+              <section class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Total Orders</div>
+                  <div class="kpi-card__value">${totalOrders}</div>
+                  <div class="kpi-card__meta">Across all branches</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Delivered</div>
+                  <div class="kpi-card__value">${countByStatus(OrderStatuses.DELIVERED)}</div>
+                  <div class="kpi-card__meta">Completed successfully</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Waiter Confirmed</div>
+                  <div class="kpi-card__value">${waiterConfirmed}</div>
+                  <div class="kpi-card__meta">Confirmed, awaiting delivery</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Pending</div>
+                  <div class="kpi-card__value">${submitted}</div>
+                  <div class="kpi-card__meta">Waiting for confirmation</div>
+                </div>
+              </section>
+
+              <section class="dashboard-grid">
+                <div class="card dashboard-chart-card">
+                  <div class="toolbar" style="margin-bottom:18px;">
+                    <div>
+                      <h2 class="card__title">Orders Overview</h2>
+                      <p class="card__subtitle">Weekly performance snapshot</p>
+                    </div>
+                    <div class="auth-chip">Last 7 Days</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    ${buildChartSvg()}
+                  </div>
+
+                  <div class="dashboard-chart-meta">
+                    <div class="dashboard-chart-meta__item">
+                      <div class="dashboard-chart-meta__label">This Week</div>
+                      <div class="dashboard-chart-meta__value">${totalOrders}</div>
+                    </div>
+                    <div class="dashboard-chart-meta__item">
+                      <div class="dashboard-chart-meta__label">Growth</div>
+                      <div class="dashboard-chart-meta__value text-success">+18.2%</div>
+                    </div>
+                    <div class="dashboard-chart-meta__item">
+                      <div class="dashboard-chart-meta__label">Avg. Rating</div>
+                      <div class="dashboard-chart-meta__value">4.8</div>
+                    </div>
+                    <div class="dashboard-chart-meta__item">
+                      <div class="dashboard-chart-meta__label">Avg. Prep</div>
+                      <div class="dashboard-chart-meta__value">24m</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="section-stack">
+                  <div class="card dashboard-activity-card">
+                    <div class="toolbar" style="margin-bottom:18px;">
+                      <div>
+                        <h2 class="card__title">Recent Activity</h2>
+                        <p class="card__subtitle">Live workflow events</p>
+                      </div>
+                      <a href="/admin/orders-monitoring.html" class="text-muted"><strong>View All</strong></a>
+                    </div>
+
+                    <div class="dashboard-activity-list">
+                      ${buildActivityItem(
+                        "🧾",
+                        "#e7f0ff",
+                        "Order submitted",
+                        "A new order has been created by sales manager.",
+                        `<span class="badge badge--submitted">New</span>`
+                      )}
+                      ${buildActivityItem(
+                        "🛎️",
+                        "#fff2d8",
+                        "Waiter confirmed order",
+                        "Order confirmed and queued for delivery.",
+                        `<span class="badge badge--waiter-confirmed">Confirmed</span>`
+                      )}
+                      ${buildActivityItem(
+                        "✅",
+                        "#def7ea",
+                        "Order delivered",
+                        "An order has been successfully delivered.",
+                        `<span class="badge badge--delivered">Delivered</span>`
+                      )}
+                      ${buildActivityItem(
+                        "💬",
+                        "#efe8ff",
+                        "Feedback captured",
+                        "Customer feedback has been recorded.",
+                        `<span class="badge badge--feedback-completed">Liked</span>`
+                      )}
+                    </div>
+                  </div>
+
+                  <div class="card dashboard-activity-card">
+                    <div class="toolbar" style="margin-bottom:18px;">
+                      <div>
+                        <h2 class="card__title">Quick Actions</h2>
+                        <p class="card__subtitle">Shortcuts for daily operations</p>
+                      </div>
+                    </div>
+
+                    <div class="auth-quick-grid">
+                      <a class="auth-quick-card" href="/sales/create-order.html">
+                        <div class="auth-quick-card__icon" style="background:#e8f0ff;color:#2f63d7;">＋</div>
+                        <div class="auth-quick-card__title">New Order</div>
+                      </a>
+
+                      <a class="auth-quick-card" href="/admin/products.html">
+                        <div class="auth-quick-card__icon" style="background:#fff2d8;color:#d28a00;">📦</div>
+                        <div class="auth-quick-card__title">Products</div>
+                      </a>
+
+                      <a class="auth-quick-card" href="/admin/users.html">
+                        <div class="auth-quick-card__icon" style="background:#def7ea;color:#1ca263;">👥</div>
+                        <div class="auth-quick-card__title">Users</div>
+                      </a>
+
+                      <a class="auth-quick-card" href="/admin/reports.html">
+                        <div class="auth-quick-card__icon" style="background:#efe8ff;color:#8d63ff;">📊</div>
+                        <div class="auth-quick-card__title">Reports</div>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="dashboard-grid">
+                <div class="card dashboard-orders-card">
+                  <div class="toolbar" style="margin-bottom:18px;">
+                    <div>
+                      <h2 class="card__title">Recent Orders</h2>
+                      <p class="card__subtitle">Latest orders across all statuses</p>
+                    </div>
+
+                    <div class="toolbar__right">
+                      <input class="search-box" type="text" placeholder="Search orders..." disabled />
+                      <select disabled>
+                        <option>All Status</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>Order ID</th>
+                          <th>Client</th>
+                          <th>Table</th>
+                          <th>Salesperson</th>
+                          <th>Total</th>
+                          <th>Status</th>
+                          <th>Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${
+                          recentOrders.length
+                            ? recentOrders
+                                .map(
+                                  (order) => `
+                          <tr>
+                            <td><strong>${ui.escapeHtml(order.order_no || "-")}</strong></td>
+                            <td>${ui.escapeHtml(order.client_name || "-")}</td>
+                            <td>${ui.escapeHtml(order.table_no || "-")}</td>
+                            <td>${ui.escapeHtml(order.salesperson_code || "-")}</td>
+                            <td>${ui.escapeHtml(order.total_amount ?? "-")}</td>
+                            <td>${ui.renderStatusBadge(order.status)}</td>
+                            <td>${ui.escapeHtml(ui.formatDateTime(order.created_at))}</td>
+                          </tr>
+                        `
+                                )
+                                .join("")
+                            : `
+                          <tr>
+                            <td colspan="7" class="text-muted">No orders found.</td>
+                          </tr>
+                        `
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="section-stack">
+                  <div class="card dashboard-side-card">
+                    <div style="margin-bottom:18px;">
+                      <h2 class="card__title">Orders by Role</h2>
+                      <p class="card__subtitle">Distribution snapshot</p>
+                    </div>
+
+                    <div class="auth-ring" style="margin-top:0;">
+                      <div class="auth-ring__center">
+                        <div>
+                          <div class="auth-ring__value">${totalOrders}</div>
+                          <div class="auth-ring__label">Total Orders</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="auth-legend">
+                      <div class="auth-legend__item">
+                        <div class="auth-legend__left">
+                          <span class="auth-dot" style="background:#2f63d7;"></span>
+                          <span>Sales Manager</span>
+                        </div>
+                        <strong>${Math.max(1, Math.round(totalOrders * 0.45))}</strong>
+                      </div>
+                      <div class="auth-legend__item">
+                        <div class="auth-legend__left">
+                          <span class="auth-dot" style="background:#58b9ff;"></span>
+                          <span>Waiter</span>
+                        </div>
+                        <strong>${Math.max(1, Math.round(totalOrders * 0.55))}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="card dashboard-side-card">
+                    <div style="margin-bottom:18px;">
+                      <h2 class="card__title">Summary</h2>
+                      <p class="card__subtitle">Top operational indicators</p>
+                    </div>
+
+                    <div class="dashboard-side-list">
+                      <div class="dashboard-side-row">
+                        <div>
+                          <strong>Confirmed Orders</strong>
+                          <div class="dashboard-progress">
+                            <span style="width:${totalOrders ? Math.max(8, Math.round((waiterConfirmed / totalOrders) * 100)) : 8}%;background:#7a4ef7;"></span>
+                          </div>
+                        </div>
+                        <strong>${waiterConfirmed}</strong>
+                      </div>
+
+                      <div class="dashboard-side-row">
+                        <div>
+                          <strong>Pending Orders</strong>
+                          <div class="dashboard-progress">
+                            <span style="width:${totalOrders ? Math.max(8, Math.round((submitted / totalOrders) * 100)) : 8}%;background:#f3b422;"></span>
+                          </div>
+                        </div>
+                        <strong>${submitted}</strong>
+                      </div>
+
+                      <div class="dashboard-side-row">
+                        <div>
+                          <strong>Delivered Orders</strong>
+                          <div class="dashboard-progress">
+                            <span style="width:${totalOrders ? Math.max(8, Math.round((countByStatus(OrderStatuses.DELIVERED) / totalOrders) * 100)) : 8}%;background:#2f63d7;"></span>
+                          </div>
+                        </div>
+                        <strong>${countByStatus(OrderStatuses.DELIVERED)}</strong>
+                      </div>
+
+                      <div class="dashboard-side-row">
+                        <div>
+                          <strong>Success Rate</strong>
+                          <div class="dashboard-progress">
+                            <span style="width:${parseInt(successRate, 10) || 0}%;background:#8d63ff;"></span>
+                          </div>
+                        </div>
+                        <strong>${successRate}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="dashboard-footer-banner">
+                <div class="dashboard-footer-banner__inner">
+                  <div>
+                    <h2 class="dashboard-footer-banner__title">Better Orders<br />Better Bakery</h2>
+                    <p class="dashboard-footer-banner__text">
+                      Streamline daily workflow across sales and waiter operations,
+                      and maintain stronger visibility across all order stages.
+                    </p>
+                    <a href="/sales/create-order.html" class="btn btn--secondary">
+                      Create New Order
+                    </a>
+                  </div>
+
+                  <div class="dashboard-footer-banner__art">
+                    <img
+                      src="/assets/images/bread-loaf.png"
+                      alt="Bread"
+                      onerror="this.style.display='none';"
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        async function loadOrders() {
+          const { data, error } = await supabase
+            .from("orders")
+            .select("*")
+            .order("created_at", { ascending: false });
+
+          if (error) {
+            throw error;
+          }
+
+          state.orders = Array.isArray(data) ? data : [];
+        }
+
+        async function init() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Admin Dashboard",
+              subtitle: "Here’s what’s happening with your bakery orders today.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: [constants.Roles.ADMIN],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setPageTitle(
+            `Welcome back, ${state.profile.full_name || "Admin"}! 👋`,
+            "Here’s what’s happening with your bakery orders today."
+          );
+
+          ui.setHtml(
+            "#pageBody",
+            `<div id="dashboardBody" class="section-stack">
+              <div class="empty-state">Loading dashboard...</div>
+            </div>`
+          );
+
+          try {
+            await loadOrders();
+            ui.setHtml("#dashboardBody", buildPageBody());
+          } catch (error) {
+            console.error("[EBS Ordering] Admin dashboard init error:", error);
+            ui.setHtml(
+              "#pageBody",
+              `<div class="section-stack">
+                <div class="alert alert--error">
+                  Failed to load dashboard data. ${ui.escapeHtml(error?.message || "")}
+                </div>
+              </div>`
+            );
+          }
+        }
+
+        document.addEventListener("DOMContentLoaded", init);
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "ebs-ordering-scripts",
+  "version": "1.0.0",
+  "description": "Admin/local scripts for EBS Ordering — not deployed to Netlify",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "scripts": {
+    "import:items":  "node --env-file=.env.local scripts/import-all-items.mjs",
+    "create:users":  "node --env-file=.env.local scripts/create-users.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "dotenv": "^16.4.5",
+    "xlsx": "^0.18.5"
+  }
+}

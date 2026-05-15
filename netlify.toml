@@ -1,0 +1,110 @@
+# =========================================================
+# EBS Ordering - Netlify Configuration
+# Platform: Netlify
+# Path: netlify.toml
+# =========================================================
+
+[build]
+  publish = "."
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[redirects]]
+  from = "/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/login"
+  to = "/login.html"
+  status = 200
+
+[[redirects]]
+  from = "/signup"
+  to = "/signup.html"
+  status = 200
+
+[[redirects]]
+  from = "/setup-check"
+  to = "/setup-check.html"
+  status = 200
+
+[[redirects]]
+  from = "/sales/create-order"
+  to = "/sales/create-order.html"
+  status = 200
+
+[[redirects]]
+  from = "/sales/my-orders"
+  to = "/sales/my-orders.html"
+  status = 200
+
+[[redirects]]
+  from = "/sales/edit-order"
+  to = "/sales/edit-order.html"
+  status = 200
+
+[[redirects]]
+  from = "/sales/feedback"
+  to = "/sales/feedback.html"
+  status = 200
+
+[[redirects]]
+  from = "/waiter/new-orders"
+  to = "/waiter/new-orders.html"
+  status = 200
+
+[[redirects]]
+  from = "/waiter/order-details"
+  to = "/waiter/order-details.html"
+  status = 200
+
+[[redirects]]
+  from = "/waiter/ready-to-deliver"
+  to = "/waiter/ready-to-deliver.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/dashboard"
+  to = "/admin/dashboard.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/orders-monitoring"
+  to = "/admin/orders-monitoring.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/products"
+  to = "/admin/products.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/regions"
+  to = "/admin/regions.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/users"
+  to = "/admin/users.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/reports"
+  to = "/admin/reports.html"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/404.html"
+  status = 404

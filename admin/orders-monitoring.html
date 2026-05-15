@@ -1,0 +1,830 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Orders Monitoring</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants, supabase } = window.EBSOrdering;
+        const { OrderStatuses, OrderTypes } = constants;
+
+        const state = {
+          profile: null,
+          orders: [],
+          filteredOrders: [],
+          searchText: "",
+          statusFilter: "",
+          regionFilter: "",
+          orderTypeFilter: "",
+          selectedOrderId: "",
+          regions: [],
+        };
+
+        function countByStatus(status) {
+          return state.filteredOrders.filter((order) => order.status === status).length;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Visible Orders</div>
+                <div class="kpi-card__value">${state.filteredOrders.length}</div>
+                <div class="kpi-card__meta">Orders in current filter scope</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Submitted</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.SUBMITTED)}</div>
+                <div class="kpi-card__meta">Waiting first confirmation</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Waiter Confirmed</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.WAITER_CONFIRMED)}</div>
+                <div class="kpi-card__meta">Confirmed, awaiting delivery</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Delivered</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.DELIVERED)}</div>
+                <div class="kpi-card__meta">Finished successfully</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              <section class="dashboard-footer-banner" style="min-height:220px;">
+                <div class="dashboard-footer-banner__inner">
+                  <div>
+                    <h2 class="dashboard-footer-banner__title">Orders Monitoring<br />Control Center</h2>
+                    <p class="dashboard-footer-banner__text">
+                      Track orders live, inspect full workflow stages, and review each order with a more executive operational view.
+                    </p>
+                    <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                      Refresh Monitoring
+                    </button>
+                  </div>
+
+                  <div class="dashboard-footer-banner__art">
+                    <img
+                      src="/assets/images/bread-loaf.png"
+                      alt="Bread"
+                      onerror="this.style.display='none';"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Live Filters</h2>
+                  <p class="card__subtitle">
+                    Search by order number, customer, company, table, salesperson, or region.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input
+                          id="searchInput"
+                          type="text"
+                          placeholder="Search by order no, client, table, company, salesperson..."
+                        />
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="statusFilter">Status</label>
+                        <select id="statusFilter">
+                          <option value="">All</option>
+                          <option value="submitted">Submitted</option>
+                          <option value="waiter_confirmed">Waiter Confirmed</option>
+                          <option value="delivered">Delivered</option>
+                          <option value="feedback_completed">Feedback Completed</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="regionFilter">Region</label>
+                        <select id="regionFilter">
+                          <option value="">All</option>
+                        </select>
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="orderTypeFilter">Type</label>
+                        <select id="orderTypeFilter">
+                          <option value="">All Types</option>
+                          <option value="normal">Normal</option>
+                          <option value="visit_only">Visit Only</option>
+                        </select>
+                      </div>
+
+                    </div>
+
+                    <div class="toolbar__right">
+                      <button type="button" id="clearFiltersBtn" class="btn btn--ghost">
+                        Clear Filters
+                      </button>
+                      <button type="button" id="refreshBtn" class="btn btn--primary">
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    style="
+                      display:grid;
+                      grid-template-columns:1.35fr .65fr;
+                      gap:18px;
+                      align-items:stretch;
+                    "
+                    class="orders-monitoring-summary"
+                  >
+                    <div class="card" style="box-shadow:none;">
+                      <div class="card__body">
+                        <div class="toolbar" style="margin-bottom:16px;">
+                          <div>
+                            <h3 class="card__title">Operational Snapshot</h3>
+                            <p class="card__subtitle">Weekly volume overview</p>
+                          </div>
+                          <div class="auth-chip">Live</div>
+                        </div>
+
+                        <div class="dashboard-chart">
+                          <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                            <defs>
+                              <linearGradient id="monitorOrdersFill" x1="0" x2="0" y1="0" y2="1">
+                                <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                                <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                              </linearGradient>
+                            </defs>
+
+                            <g stroke="#dbe6f5" stroke-width="1">
+                              <line x1="40" y1="25" x2="720" y2="25"></line>
+                              <line x1="40" y1="75" x2="720" y2="75"></line>
+                              <line x1="40" y1="125" x2="720" y2="125"></line>
+                              <line x1="40" y1="175" x2="720" y2="175"></line>
+                              <line x1="40" y1="225" x2="720" y2="225"></line>
+                            </g>
+
+                            <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                              <text x="38" y="242">Sat</text>
+                              <text x="140" y="242">Sun</text>
+                              <text x="245" y="242">Mon</text>
+                              <text x="347" y="242">Tue</text>
+                              <text x="450" y="242">Wed</text>
+                              <text x="555" y="242">Thu</text>
+                              <text x="660" y="242">Fri</text>
+                            </g>
+
+                            <path
+                              d="M40 204 L140 178 L245 152 L347 118 L450 134 L555 86 L660 72 L660 225 L40 225 Z"
+                              fill="url(#monitorOrdersFill)">
+                            </path>
+
+                            <path
+                              d="M40 204 L140 178 L245 152 L347 118 L450 134 L555 86 L660 72"
+                              fill="none"
+                              stroke="#2f63d7"
+                              stroke-width="4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round">
+                            </path>
+
+                            <g fill="#2f63d7">
+                              <circle cx="40" cy="204" r="6"></circle>
+                              <circle cx="140" cy="178" r="6"></circle>
+                              <circle cx="245" cy="152" r="6"></circle>
+                              <circle cx="347" cy="118" r="6"></circle>
+                              <circle cx="450" cy="134" r="6"></circle>
+                              <circle cx="555" cy="86" r="6"></circle>
+                              <circle cx="660" cy="72" r="7"></circle>
+                            </g>
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="card" style="box-shadow:none;">
+                      <div class="card__body">
+                        <div class="toolbar" style="margin-bottom:16px;">
+                          <div>
+                            <h3 class="card__title">Status Mix</h3>
+                            <p class="card__subtitle">Filtered result distribution</p>
+                          </div>
+                        </div>
+
+                        <div class="auth-ring" style="margin-top:0;">
+                          <div class="auth-ring__center">
+                            <div>
+                              <div class="auth-ring__value">${state.filteredOrders.length}</div>
+                              <div class="auth-ring__label">Orders</div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="auth-legend">
+                          <div class="auth-legend__item">
+                            <div class="auth-legend__left">
+                              <span class="auth-dot" style="background:#2f63d7;"></span>
+                              <span>Submitted</span>
+                            </div>
+                            <strong>${countByStatus(OrderStatuses.SUBMITTED)}</strong>
+                          </div>
+
+                          <div class="auth-legend__item">
+                            <div class="auth-legend__left">
+                              <span class="auth-dot" style="background:#7a4ef7;"></span>
+                              <span>Confirmed</span>
+                            </div>
+                            <strong>${countByStatus(OrderStatuses.WAITER_CONFIRMED)}</strong>
+                          </div>
+
+                          <div class="auth-legend__item">
+                            <div class="auth-legend__left">
+                              <span class="auth-dot" style="background:#f3b422;"></span>
+                              <span>Waiter Confirmed</span>
+                            </div>
+                            <strong>${countByStatus(OrderStatuses.WAITER_CONFIRMED)}</strong>
+                          </div>
+
+                          <div class="auth-legend__item">
+                            <div class="auth-legend__left">
+                              <span class="auth-dot" style="background:#22b573;"></span>
+                              <span>Delivered</span>
+                            </div>
+                            <strong>${countByStatus(OrderStatuses.DELIVERED)}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="ordersCount" class="text-muted"></div>
+                  <div id="ordersWrap"></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Selected Order Details</h2>
+                  <p class="card__subtitle">
+                    Full order summary, items, and status history in one place.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <div id="selectedOrderWrap"></div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        function clearError() {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function showSuccess(message) {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = message || "Operation completed successfully.";
+          ui.showElement(box);
+        }
+
+        function clearSuccess() {
+          const box = ui.byId("pageSuccess");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+        }
+
+        function renderRegionFilter() {
+          const select = ui.byId("regionFilter");
+          if (!select) return;
+
+          select.innerHTML = `
+            <option value="">All</option>
+            ${state.regions
+              .map(
+                (region) => `
+              <option value="${region.id}">${ui.escapeHtml(region.name)}</option>
+            `
+              )
+              .join("")}
+          `;
+        }
+
+        function applyFilters() {
+          const search = state.searchText.trim().toLowerCase();
+          const status = state.statusFilter;
+          const regionId = state.regionFilter;
+          const orderType = state.orderTypeFilter;
+
+          state.filteredOrders = state.orders.filter((order) => {
+            if (status    && order.status     !== status)    return false;
+            if (regionId  && order.region_id  !== regionId)  return false;
+            if (orderType && order.order_type !== orderType) return false;
+
+            if (!search) return true;
+
+            const haystack = [
+              order.order_no,
+              order.client_name,
+              order.table_no,
+              order.company_name,
+              order.phone_no,
+              order.job_title,
+              order.salesperson_code,
+              order.regions?.name,
+              order.visit_reason,
+              order.order_type,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+
+            return haystack.includes(search);
+          });
+        }
+
+        function renderOrdersCount() {
+          const total = state.filteredOrders.length;
+          const full = state.orders.length;
+
+          ui.setText(
+            "#ordersCount",
+            total === full ? `Total orders: ${full}` : `Showing ${total} of ${full} orders`
+          );
+        }
+
+        function buildTableRows() {
+          return state.filteredOrders
+            .map(
+              (order) => `
+                <tr>
+                  <td><strong>${ui.escapeHtml(order.order_no || "-")}</strong></td>
+                  <td>
+                    ${order.order_type === OrderTypes.VISIT_ONLY
+                      ? `<span class="badge badge--visit-only">Visit Only</span>`
+                      : `<span class="badge" style="background:#e8f0ff;color:#1b56c6;">Normal</span>`}
+                  </td>
+                  <td>${ui.escapeHtml(order.client_name || "-")}</td>
+                  <td>${ui.escapeHtml(order.table_no || "-")}</td>
+                  <td>${ui.escapeHtml(order.company_name || "-")}</td>
+                  <td>${ui.escapeHtml(order.regions?.name || "-")}</td>
+                  <td>${ui.escapeHtml(order.created_at ? ui.formatDateTime(order.created_at) : "-")}</td>
+                  <td>${ui.renderStatusBadge(order.status)}</td>
+                  <td>${ui.escapeHtml(ui.visitReasonToLabel(order.visit_reason))}</td>
+                  <td>${ui.formatDuration(order.created_at, order.feedback_completed_at)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn btn--secondary btn--sm"
+                      data-open-order-id="${ui.escapeHtml(order.id)}"
+                    >
+                      View Details
+                    </button>
+                  </td>
+                </tr>
+              `
+            )
+            .join("");
+        }
+
+        function renderOrdersTable() {
+          const host = ui.byId("ordersWrap");
+          if (!host) return;
+
+          if (!state.filteredOrders.length) {
+            host.innerHTML = ui.renderEmptyState("No orders found.");
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Order No</th>
+                    <th>Type</th>
+                    <th>Client</th>
+                    <th>Table</th>
+                    <th>Company</th>
+                    <th>Region</th>
+                    <th>Created At</th>
+                    <th>Status</th>
+                    <th>Visit Reason</th>
+                    <th>Duration</th>
+                    <th>Open</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${buildTableRows()}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-open-order-id]", host).forEach((button) => {
+            button.addEventListener("click", async function () {
+              const orderId = this.getAttribute("data-open-order-id");
+              state.selectedOrderId = orderId;
+              await renderSelectedOrder();
+            });
+          });
+        }
+
+        function renderAll() {
+          applyFilters();
+          renderHeaderStats();
+          renderOrdersCount();
+          renderOrdersTable();
+        }
+
+        async function loadOrders() {
+          clearError();
+          clearSuccess();
+
+          const { data, error } = await supabase
+            .from("orders")
+            .select(`
+              id,
+              order_no,
+              table_no,
+              client_name,
+              phone_no,
+              email,
+              company_name,
+              job_title,
+              note,
+              salesperson_code,
+              event_date,
+              status,
+              order_type,
+              visit_reason,
+              region_id,
+              cancel_reason,
+              created_at,
+              updated_at,
+              waiter_confirmed_at,
+              delivered_at,
+              feedback_completed_at,
+              cancelled_at,
+              regions(id, name)
+            `)
+            .order("created_at", { ascending: false });
+
+          if (error) {
+            console.error("[EBS Ordering] Orders monitoring load error:", error);
+            showError("Failed to load orders.");
+            return;
+          }
+
+          state.orders = data || [];
+          renderAll();
+        }
+
+        function buildInfoCard(label, value) {
+          return `
+            <div class="form-group">
+              <label>${label}</label>
+              <input type="text" readonly value="${ui.escapeHtml(value || "-")}" />
+            </div>
+          `;
+        }
+
+        function buildSelectedOrderSummary(order) {
+          return `
+            <div class="section-stack">
+              <section class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Order No</div>
+                  <div class="kpi-card__value" style="font-size:1.35rem;">${ui.escapeHtml(order.order_no || "-")}</div>
+                  <div class="kpi-card__meta">Primary reference</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Current Status</div>
+                  <div style="margin-top:10px;">${ui.renderStatusBadge(order.status)}</div>
+                  <div class="kpi-card__meta">Live workflow stage</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Salesperson</div>
+                  <div class="kpi-card__value" style="font-size:1.35rem;">${ui.escapeHtml(order.salesperson_code || "-")}</div>
+                  <div class="kpi-card__meta">Created by code</div>
+                </div>
+
+                <div class="kpi-card">
+                  <div class="kpi-card__label">Event Date</div>
+                  <div class="kpi-card__value" style="font-size:1.35rem;">${ui.escapeHtml(ui.formatDate(order.event_date))}</div>
+                  <div class="kpi-card__meta">Scheduled date</div>
+                </div>
+              </section>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__header">
+                  <h3 class="card__title">Customer & Order Information</h3>
+                </div>
+                <div class="card__body">
+                  <div class="form-grid form-grid--3">
+                    ${buildInfoCard("Client Name", order.client_name)}
+                    ${buildInfoCard("Phone No", order.phone_no)}
+                    ${buildInfoCard("Email", order.email)}
+                  </div>
+
+                  <div class="form-grid form-grid--3">
+                    ${buildInfoCard("Company Name", order.company_name)}
+                    ${buildInfoCard("Job Title", order.job_title)}
+                    ${buildInfoCard("Table No", order.table_no)}
+                  </div>
+
+                  <div class="form-grid form-grid--2">
+                    ${buildInfoCard("Region", order.regions?.name)}
+                    ${buildInfoCard("Created At", ui.formatDateTime(order.created_at))}
+                  </div>
+
+                  <div class="form-grid form-grid--3">
+                    ${buildInfoCard("Updated At", ui.formatDateTime(order.updated_at))}
+                    ${buildInfoCard("Cancelled At", ui.formatDateTime(order.cancelled_at))}
+                    ${buildInfoCard("Delivered At", ui.formatDateTime(order.delivered_at))}
+                  </div>
+
+                  <div class="form-grid form-grid--3">
+                    ${buildInfoCard("Waiter Confirmed At", ui.formatDateTime(order.waiter_confirmed_at))}
+                    ${buildInfoCard("Feedback Completed At", ui.formatDateTime(order.feedback_completed_at))}
+                    ${buildInfoCard("Order ID", order.id)}
+                  </div>
+
+                  <div class="form-group">
+                    <label>Note</label>
+                    <textarea readonly>${ui.escapeHtml(order.note || "-")}</textarea>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Cancel Reason</label>
+                    <textarea readonly>${ui.escapeHtml(order.cancel_reason || "-")}</textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildSelectedItemsTable(order) {
+          const items = Array.isArray(order.order_items) ? order.order_items : [];
+
+          if (!items.length) {
+            return ui.renderEmptyState("No order items found.");
+          }
+
+          return `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory</th>
+                    <th>Product</th>
+                    <th>Qty</th>
+                    <th>Unit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items
+                    .map(
+                      (item) => `
+                        <tr>
+                          <td>${ui.escapeHtml(item.products?.categories?.name || "-")}</td>
+                          <td>${ui.escapeHtml(item.products?.subcategories?.name || "-")}</td>
+                          <td><strong>${ui.escapeHtml(item.products?.name || "-")}</strong></td>
+                          <td>${ui.escapeHtml(item.qty || "-")}</td>
+                          <td>${ui.escapeHtml(item.unit || item.products?.unit || "-")}</td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        function buildSelectedHistoryTable(order) {
+          const history = Array.isArray(order.order_status_history)
+            ? [...order.order_status_history].sort(
+                (a, b) => new Date(b.changed_at) - new Date(a.changed_at)
+              )
+            : [];
+
+          if (!history.length) {
+            return ui.renderEmptyState("No status history found.");
+          }
+
+          return `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Old Status</th>
+                    <th>New Status</th>
+                    <th>Changed At</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${history
+                    .map(
+                      (row) => `
+                        <tr>
+                          <td>${ui.escapeHtml(row.old_status || "-")}</td>
+                          <td>${ui.renderStatusBadge(row.new_status || "-")}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(row.changed_at))}</td>
+                          <td>${ui.escapeHtml(row.note || "-")}</td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        async function renderSelectedOrder() {
+          const host = ui.byId("selectedOrderWrap");
+          if (!host) return;
+
+          if (!state.selectedOrderId) {
+            host.innerHTML = ui.renderEmptyState("Select an order from the table above.");
+            return;
+          }
+
+          const order = await app.fetchOrderDetails(state.selectedOrderId);
+
+          if (!order) {
+            host.innerHTML = ui.renderEmptyState("Selected order was not found.");
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="section-stack">
+              ${buildSelectedOrderSummary(order)}
+
+              <section class="card" style="box-shadow:none;">
+                <div class="card__header">
+                  <h3 class="card__title">Order Items</h3>
+                  <p class="card__subtitle">Detailed item list inside the selected order</p>
+                </div>
+                <div class="card__body">
+                  ${buildSelectedItemsTable(order)}
+                </div>
+              </section>
+
+              <section class="card" style="box-shadow:none;">
+                <div class="card__header">
+                  <h3 class="card__title">Status History</h3>
+                  <p class="card__subtitle">Timeline of workflow changes on this order</p>
+                </div>
+                <div class="card__body">
+                  ${buildSelectedHistoryTable(order)}
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function handleRegionFilterChange() {
+          state.regionFilter = ui.byId("regionFilter").value || "";
+          renderAll();
+        }
+
+        async function loadMasterFilters() {
+          state.regions = await app.fetchRegions();
+          renderRegionFilter();
+        }
+
+        function clearFilters() {
+          state.searchText    = "";
+          state.statusFilter  = "";
+          state.regionFilter  = "";
+          state.orderTypeFilter = "";
+
+          ui.byId("searchInput").value     = "";
+          ui.byId("statusFilter").value    = "";
+          ui.byId("regionFilter").value    = "";
+          ui.byId("orderTypeFilter").value = "";
+
+          renderAll();
+        }
+
+        function wireEvents() {
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("statusFilter").addEventListener("change", function () {
+            state.statusFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("regionFilter").addEventListener("change", handleRegionFilterChange);
+
+          ui.byId("orderTypeFilter").addEventListener("change", function () {
+            state.orderTypeFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("refreshBtn").addEventListener("click", async function () {
+            await loadOrders();
+            await renderSelectedOrder();
+            showSuccess("Monitoring data refreshed successfully.");
+          });
+
+          ui.byId("heroRefreshBtn").addEventListener("click", async function () {
+            await loadOrders();
+            await renderSelectedOrder();
+            showSuccess("Monitoring data refreshed successfully.");
+          });
+
+          ui.byId("clearFiltersBtn").addEventListener("click", function () {
+            clearFilters();
+          });
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Orders Monitoring",
+              subtitle: "Monitor all orders, statuses, and full operational details.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["admin"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+          state.selectedOrderId = ui.getQueryParam("orderId") || "";
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle(
+            "Orders Monitoring",
+            "Monitor all orders, statuses, and full operational details."
+          );
+
+          wireEvents();
+          await loadMasterFilters();
+          await loadOrders();
+          await renderSelectedOrder();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

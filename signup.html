@@ -1,0 +1,304 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Sign Up</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+  </head>
+  <body class="auth-body">
+    <main class="auth-page">
+      <section class="auth-shell">
+        <aside class="auth-showcase">
+          <div class="auth-showcase__inner">
+            <div>
+              <div class="auth-showcase__logo">
+                <img
+                  src="/assets/images/ebs-logo.jpg"
+                  alt="Egypt Bakery Stores"
+                  onerror="this.style.display='none';this.parentNode.innerHTML='EBS';"
+                />
+              </div>
+              <div class="auth-showcase__partner">THE BAKER'S PARTNER</div>
+            </div>
+
+            <div class="auth-showcase__content">
+              <h1 class="auth-showcase__title">Create<br />Account</h1>
+              <div class="auth-showcase__accent"></div>
+              <p class="auth-showcase__subtitle">
+                Create a new account to access the EBS Ordering workflow.
+              </p>
+
+              <div class="auth-feature-list">
+                <div class="auth-feature">
+                  <div class="auth-feature__icon">👤</div>
+                  <div>
+                    <h3 class="auth-feature__title">Role-based Setup</h3>
+                    <p class="auth-feature__text">
+                      Start with your operational role and complete your profile mapping.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="auth-feature">
+                  <div class="auth-feature__icon">🏷️</div>
+                  <div>
+                    <h3 class="auth-feature__title">Salesperson Mapping</h3>
+                    <p class="auth-feature__text">
+                      Sales managers can register with their salesperson code directly.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="auth-feature">
+                  <div class="auth-feature__icon">🔐</div>
+                  <div>
+                    <h3 class="auth-feature__title">Secure Access</h3>
+                    <p class="auth-feature__text">
+                      Auth is managed through Supabase with session-based routing.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="auth-showcase__bread">
+              <img
+                src="/assets/images/bread-basket.png"
+                alt="Bakery Bread"
+                onerror="this.style.display='none';"
+              />
+            </div>
+          </div>
+        </aside>
+
+        <div class="auth-card-wrap">
+          <section class="auth-card">
+            <div class="auth-card__main" style="grid-template-rows:auto 1fr auto;">
+              <header class="auth-card__header">
+                <div class="auth-card__header-left">
+                  <h1>Create Your Account ✨</h1>
+                  <p>Sign up and continue into the EBS Ordering environment.</p>
+                </div>
+
+                <div class="auth-toolbar-icons">
+                  <div class="auth-toolbar-icon">📝</div>
+                  <div class="auth-toolbar-icon">🔐</div>
+                  <div class="auth-toolbar-icon">👥</div>
+                </div>
+              </header>
+
+              <div class="auth-box">
+                <form id="signupForm" class="auth-form" novalidate>
+                  <div class="form-grid form-grid--2">
+                    <div class="form-group">
+                      <label for="fullName">Full Name <span class="required-mark">*</span></label>
+                      <input
+                        id="fullName"
+                        name="fullName"
+                        type="text"
+                        placeholder="Enter full name"
+                        required
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label for="email">Email <span class="required-mark">*</span></label>
+                      <input
+                        id="email"
+                        name="email"
+                        type="email"
+                        placeholder="Enter email"
+                        autocomplete="username"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="password">Password <span class="required-mark">*</span></label>
+                    <div class="password-input-wrap">
+                      <input
+                        id="password"
+                        name="password"
+                        type="password"
+                        placeholder="Enter password (min. 6 characters)"
+                        autocomplete="new-password"
+                        required
+                      />
+                      <button
+                        type="button"
+                        id="togglePasswordBtn"
+                        class="btn btn--ghost btn--sm"
+                        aria-label="Show password"
+                      >
+                        Show
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="salespersonCode">Salesperson Code <span class="text-muted">(optional)</span></label>
+                    <input
+                      id="salespersonCode"
+                      name="salespersonCode"
+                      type="text"
+                      placeholder="Enter your salesperson code if applicable"
+                    />
+                  </div>
+
+                  <div class="alert alert--info" style="margin-bottom:0;">
+                    ℹ️ Your account will be <strong>inactive</strong> until an administrator reviews and activates it. You will be notified once access is granted.
+                  </div>
+
+                  <div id="signupError" class="alert alert--error hidden"></div>
+                  <div id="signupSuccess" class="alert alert--success hidden"></div>
+
+                  <button id="signupBtn" type="submit" class="btn btn--primary btn--block">
+                    Create Account
+                  </button>
+                </form>
+              </div>
+
+              <div class="auth-footer">
+                <p class="auth-note">
+                  Already have an account?
+                  <a href="/login.html"><strong>Sign in</strong></a>
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const supabase = window.EBSOrdering.supabase;
+
+        const signupForm = document.getElementById("signupForm");
+        const fullNameInput = document.getElementById("fullName");
+        const emailInput = document.getElementById("email");
+        const passwordInput = document.getElementById("password");
+        const salespersonCodeInput = document.getElementById("salespersonCode");
+        const togglePasswordBtn = document.getElementById("togglePasswordBtn");
+        const signupBtn = document.getElementById("signupBtn");
+        const signupError = document.getElementById("signupError");
+        const signupSuccess = document.getElementById("signupSuccess");
+
+        function showError(message) {
+          signupError.textContent = message || "Unable to create account.";
+          signupError.classList.remove("hidden");
+        }
+
+        function hideError() {
+          signupError.textContent = "";
+          signupError.classList.add("hidden");
+        }
+
+        function showSuccess(message) {
+          signupSuccess.textContent = message || "Account created successfully.";
+          signupSuccess.classList.remove("hidden");
+        }
+
+        function hideSuccess() {
+          signupSuccess.textContent = "";
+          signupSuccess.classList.add("hidden");
+        }
+
+        function setLoading(isLoading) {
+          signupBtn.disabled = isLoading;
+          signupBtn.textContent = isLoading ? "Creating..." : "Create Account";
+        }
+
+        function validateForm(fullName, email, password) {
+          if (!fullName || !fullName.trim()) return "Full Name is required.";
+          if (fullName.trim().length > 100) return "Full Name must be 100 characters or less.";
+          if (!email || !email.trim()) return "Email is required.";
+          if (!password) return "Password is required.";
+
+          const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+          if (!emailPattern.test(email.trim())) {
+            return "Please enter a valid email address.";
+          }
+
+          if (password.length < 6) {
+            return "Password must be at least 6 characters.";
+          }
+
+          return "";
+        }
+
+        togglePasswordBtn.addEventListener("click", function () {
+          const isPassword = passwordInput.type === "password";
+          passwordInput.type = isPassword ? "text" : "password";
+          togglePasswordBtn.textContent = isPassword ? "Hide" : "Show";
+        });
+
+        signupForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+
+          hideError();
+          hideSuccess();
+
+          const fullName = fullNameInput.value.trim();
+          const email = emailInput.value.trim();
+          const password = passwordInput.value;
+          const salespersonCode = salespersonCodeInput.value.trim();
+
+          const validationMessage = validateForm(fullName, email, password);
+
+          if (validationMessage) {
+            showError(validationMessage);
+            return;
+          }
+
+          try {
+            setLoading(true);
+
+            // Role is always sales_manager by default; admin assigns the final role
+            const { data, error } = await supabase.auth.signUp({
+              email,
+              password,
+              options: {
+                data: {
+                  full_name: fullName,
+                  role: "sales_manager",
+                  salesperson_code: salespersonCode || null,
+                  is_active: false,
+                },
+              },
+            });
+
+            if (error) {
+              showError(error.message || "Failed to create account.");
+              return;
+            }
+
+            // Account created — always pending activation, never auto-redirect
+            showSuccess(
+              "Account created successfully. Your account is pending administrator activation. You will be notified once access is granted."
+            );
+          } catch (err) {
+            console.error("[EBS Ordering] Signup error:", err);
+            showError("Unexpected error occurred during sign up.");
+          } finally {
+            setLoading(false);
+          }
+        });
+
+        document.addEventListener("DOMContentLoaded", async function () {
+          const session = await window.EBSOrdering.auth.getSession();
+          if (!session) return;
+          window.location.href = "/index.html";
+        });
+      })();
+    </script>
+  </body>
+</html>

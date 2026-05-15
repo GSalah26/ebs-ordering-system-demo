@@ -1,0 +1,18 @@
+# ── Environment / secrets ────────────────────────────────────
+.env.local
+.env.*.local
+.env
+
+# ── Excel import data (do not commit real data) ─────────────
+all items.xlsx
+*.xlsx
+
+# ── Node.js ──────────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+package-lock.json
+
+# ── OS / Editor ──────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/

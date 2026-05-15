@@ -1,0 +1,520 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Feedback</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+    <script src="/assets/js/order-actions.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants, toast } = window.EBSOrdering;
+        const { OrderStatuses, FeedbackStatuses } = constants;
+
+        const state = {
+          profile: null,
+          orderId: null,
+          order: null,
+          existingFeedbackMap: new Map(),
+        };
+
+        function buildHeroBanner() {
+          const orderNo = state.order?.order_no || "Feedback";
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Order Feedback<br />Capture</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Record product-level feedback after delivery and close the customer service loop.
+                  </p>
+                  <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                    <a href="/sales/my-orders.html" class="btn btn--secondary">Back to My Orders</a>
+                    <div class="auth-chip">Order: ${ui.escapeHtml(orderNo)}</div>
+                  </div>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          const items = Array.isArray(state.order?.order_items) ? state.order.order_items : [];
+          const completed = state.order?.status === OrderStatuses.FEEDBACK_COMPLETED ? "Yes" : "No";
+
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Order No</div>
+                <div class="kpi-card__value" style="font-size:1.4rem;">${ui.escapeHtml(state.order?.order_no || "-")}</div>
+                <div class="kpi-card__meta">Feedback target order</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Products</div>
+                <div class="kpi-card__value">${items.length}</div>
+                <div class="kpi-card__meta">Items available for feedback</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Delivered</div>
+                <div class="kpi-card__value" style="font-size:1.2rem;">${ui.escapeHtml(ui.formatDateTime(state.order?.delivered_at))}</div>
+                <div class="kpi-card__meta">Delivery timestamp</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Feedback Completed</div>
+                <div class="kpi-card__value">${completed}</div>
+                <div class="kpi-card__meta">Current completion state</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageInfo" class="alert alert--info hidden"></div>
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              <div id="heroWrap"></div>
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Order Summary</h2>
+                  <p class="card__subtitle">
+                    Review the delivered order before saving product feedback.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <div id="orderSummaryWrap"></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Product Feedback</h2>
+                  <p class="card__subtitle">
+                    Feedback is recorded separately for each delivered product item.
+                  </p>
+                </div>
+                <div class="card__body">
+                  <form id="feedbackForm" class="section-stack" novalidate>
+                    <div id="feedbackRowsWrap"></div>
+
+                    <div class="toolbar">
+                      <div class="toolbar__left">
+                        <div class="text-muted">
+                          Allowed statuses:
+                          <strong>liked</strong>,
+                          <strong>not_liked</strong>,
+                          <strong>neutral</strong>,
+                          <strong>no_feedback</strong>
+                        </div>
+                      </div>
+                      <div class="toolbar__right">
+                        <a href="/sales/my-orders.html" class="btn btn--secondary">
+                          Back
+                        </a>
+                        <button type="submit" id="saveFeedbackBtn" class="btn btn--primary">
+                          Save Feedback
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showMessage(type, message) {
+          const infoBox = ui.byId("pageInfo");
+          const errorBox = ui.byId("pageError");
+          const successBox = ui.byId("pageSuccess");
+
+          ui.hideElement(infoBox);
+          ui.hideElement(errorBox);
+          ui.hideElement(successBox);
+
+          if (type === "error") {
+            errorBox.textContent = message;
+            ui.showElement(errorBox);
+            return;
+          }
+
+          if (type === "success") {
+            successBox.textContent = message;
+            ui.showElement(successBox);
+            return;
+          }
+
+          infoBox.textContent = message;
+          ui.showElement(infoBox);
+        }
+
+        function clearMessages() {
+          ui.hideElement(ui.byId("pageInfo"));
+          ui.hideElement(ui.byId("pageError"));
+          ui.hideElement(ui.byId("pageSuccess"));
+        }
+
+        async function fetchExistingFeedback(orderId) {
+          const { data, error } = await window.EBSOrdering.supabase
+            .from("order_item_feedback")
+            .select("id, order_item_id, product_id, feedback_status, feedback_note")
+            .eq("order_id", orderId);
+
+          if (error) {
+            console.error("[EBS Ordering] fetchExistingFeedback error:", error);
+            return [];
+          }
+
+          return data || [];
+        }
+
+        function buildOrderSummary(order) {
+          const deliveredAt = ui.formatDateTime(order.delivered_at);
+          const statusBadge = ui.renderStatusBadge(order.status);
+
+          return `
+            <div class="section-stack">
+              <div class="form-grid form-grid--3">
+                <div class="form-group">
+                  <label>Order No</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.order_no || "-")}" />
+                </div>
+                <div class="form-group">
+                  <label>Client Name</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.client_name || "-")}" />
+                </div>
+                <div class="form-group">
+                  <label>Table No</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.table_no || "-")}" />
+                </div>
+              </div>
+
+              <div class="form-grid form-grid--3">
+                <div class="form-group">
+                  <label>Company Name</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.company_name || "-")}" />
+                </div>
+                <div class="form-group">
+                  <label>Job Title</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.job_title || "-")}" />
+                </div>
+                <div class="form-group">
+                  <label>Phone No</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.phone_no || "-")}" />
+                </div>
+              </div>
+
+              <div class="form-grid form-grid--2">
+                <div class="form-group">
+                  <label>Region</label>
+                  <input type="text" readonly value="${ui.escapeHtml(order.regions?.name || "-")}" />
+                </div>
+                <div class="form-group">
+                  <label>Delivered At</label>
+                  <input type="text" readonly value="${ui.escapeHtml(deliveredAt)}" />
+                </div>
+              </div>
+
+              <div>
+                <label style="display:block;margin-bottom:8px;font-weight:600;">Current Status</label>
+                ${statusBadge}
+              </div>
+            </div>
+          `;
+        }
+
+        function getFeedbackValue(orderItemId, fieldName, defaultValue = "") {
+          const row = state.existingFeedbackMap.get(orderItemId);
+          if (!row) return defaultValue;
+          return row[fieldName] ?? defaultValue;
+        }
+
+        function buildFeedbackRows(order) {
+          const items = Array.isArray(order.order_items) ? order.order_items : [];
+
+          if (!items.length) {
+            return ui.renderEmptyState("No order items found for this order.");
+          }
+
+          return `
+            <div class="section-stack">
+              ${items
+                .map((item, index) => {
+                  const productName = item.products?.name || "Item";
+                  const productUnit = item.unit || item.products?.unit || "Piece";
+                  const categoryName = item.products?.categories?.name || "-";
+                  const subcategoryName = item.products?.subcategories?.name || "-";
+                  const feedbackStatus = getFeedbackValue(
+                    item.id,
+                    "feedback_status",
+                    FeedbackStatuses.NO_FEEDBACK
+                  );
+                  const feedbackNote = getFeedbackValue(item.id, "feedback_note", "");
+
+                  return `
+                    <section class="card" style="box-shadow:none;">
+                      <div class="card__body">
+                        <div class="form-grid form-grid--3">
+                          <div class="form-group">
+                            <label>Product</label>
+                            <input
+                              type="text"
+                              readonly
+                              value="${ui.escapeHtml(productName)}"
+                            />
+                          </div>
+
+                          <div class="form-group">
+                            <label>Category / Subcategory</label>
+                            <input
+                              type="text"
+                              readonly
+                              value="${ui.escapeHtml(categoryName)} / ${ui.escapeHtml(subcategoryName)}"
+                            />
+                          </div>
+
+                          <div class="form-group">
+                            <label>Qty / Unit</label>
+                            <input
+                              type="text"
+                              readonly
+                              value="${ui.escapeHtml(item.qty)} ${ui.escapeHtml(productUnit)}"
+                            />
+                          </div>
+                        </div>
+
+                        <div class="form-grid form-grid--2" style="margin-top:18px;">
+                          <div class="form-group">
+                            <label for="feedback_status_${index}">
+                              Feedback Status
+                            </label>
+                            <select
+                              id="feedback_status_${index}"
+                              data-order-item-id="${ui.escapeHtml(item.id)}"
+                              data-product-id="${ui.escapeHtml(item.product_id)}"
+                              class="feedback-status"
+                            >
+                              <option value="liked" ${
+                                feedbackStatus === FeedbackStatuses.LIKED ? "selected" : ""
+                              }>Liked</option>
+                              <option value="not_liked" ${
+                                feedbackStatus === FeedbackStatuses.NOT_LIKED ? "selected" : ""
+                              }>Not Liked</option>
+                              <option value="neutral" ${
+                                feedbackStatus === FeedbackStatuses.NEUTRAL ? "selected" : ""
+                              }>Neutral</option>
+                              <option value="no_feedback" ${
+                                feedbackStatus === FeedbackStatuses.NO_FEEDBACK ? "selected" : ""
+                              }>No Feedback</option>
+                            </select>
+                          </div>
+
+                          <div class="form-group">
+                            <label for="feedback_note_${index}">
+                              Optional Notes
+                            </label>
+                            <textarea
+                              id="feedback_note_${index}"
+                              data-order-item-id="${ui.escapeHtml(item.id)}"
+                              class="feedback-note"
+                              placeholder="Add optional notes for this product"
+                            >${ui.escapeHtml(feedbackNote)}</textarea>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  `;
+                })
+                .join("")}
+            </div>
+          `;
+        }
+
+        function renderPage() {
+          ui.setHtml("#heroWrap", buildHeroBanner());
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+          ui.setHtml("#orderSummaryWrap", buildOrderSummary(state.order));
+          ui.setHtml("#feedbackRowsWrap", buildFeedbackRows(state.order));
+
+          if (state.order.status === OrderStatuses.FEEDBACK_COMPLETED) {
+            showMessage("info", "Feedback is already completed for this order. You can still update it.");
+          }
+        }
+
+        function validateOrderForFeedback(order) {
+          if (!order) {
+            return "Order was not found.";
+          }
+
+          if (
+            order.status !== OrderStatuses.DELIVERED &&
+            order.status !== OrderStatuses.FEEDBACK_COMPLETED
+          ) {
+            return "Feedback can only be added after the order is delivered.";
+          }
+
+          return "";
+        }
+
+        function collectFeedbackRows() {
+          const statuses = ui.qsa(".feedback-status");
+          const notes = ui.qsa(".feedback-note");
+
+          const notesMap = new Map();
+          notes.forEach((textarea) => {
+            const key = textarea.getAttribute("data-order-item-id");
+            notesMap.set(key, textarea.value.trim());
+          });
+
+          return statuses.map((select) => {
+            const orderItemId = select.getAttribute("data-order-item-id");
+            const productId = select.getAttribute("data-product-id");
+
+            return {
+              order_item_id: orderItemId,
+              product_id: productId,
+              feedback_status: select.value,
+              feedback_note: notesMap.get(orderItemId) || "",
+            };
+          });
+        }
+
+        async function loadOrder() {
+          clearMessages();
+
+          try {
+            state.order = await app.fetchOrderDetails(state.orderId);
+
+            const validationMessage = validateOrderForFeedback(state.order);
+            if (validationMessage) {
+              showMessage("error", validationMessage);
+              ui.setHtml("#heroWrap", buildHeroBanner());
+              ui.setHtml("#headerStatsWrap", "");
+              ui.setHtml("#orderSummaryWrap", ui.renderEmptyState(validationMessage));
+              ui.setHtml("#feedbackRowsWrap", "");
+              return;
+            }
+
+            const existingFeedback = await fetchExistingFeedback(state.orderId);
+            state.existingFeedbackMap = new Map(
+              existingFeedback.map((row) => [row.order_item_id, row])
+            );
+
+            renderPage();
+          } catch (error) {
+            console.error("[EBS Ordering] Load feedback order error:", error);
+            showMessage("error", "Failed to load order details.");
+          }
+        }
+
+        async function handleSave(event) {
+          event.preventDefault();
+          clearMessages();
+
+          if (!state.order) {
+            showMessage("error", "Order is not loaded.");
+            return;
+          }
+
+          const validationMessage = validateOrderForFeedback(state.order);
+          if (validationMessage) {
+            showMessage("error", validationMessage);
+            return;
+          }
+
+          const rows = collectFeedbackRows();
+
+          if (!rows.length) {
+            showMessage("error", "No feedback rows found.");
+            return;
+          }
+
+          const saveButton = ui.byId("saveFeedbackBtn");
+          saveButton.disabled = true;
+          saveButton.textContent = "Saving...";
+
+          try {
+            await app.saveFeedback(state.orderId, rows);
+            showMessage("success", "Feedback saved successfully.");
+            toast.success("Feedback saved. Redirecting to My Orders...");
+
+            setTimeout(() => {
+              window.location.href = "/sales/my-orders.html";
+            }, 1200);
+          } catch (error) {
+            console.error("[EBS Ordering] Save feedback error:", error);
+            showMessage("error", error.message || "Failed to save feedback.");
+            toast.error(error.message || "Failed to save feedback.");
+          } finally {
+            saveButton.disabled = false;
+            saveButton.textContent = "Save Feedback";
+          }
+        }
+
+        async function initialize() {
+          state.orderId = ui.getQueryParam("orderId");
+
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Feedback",
+              subtitle: "Record feedback per product after delivery.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["sales_manager"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("Feedback", "Record feedback per product after delivery.");
+
+          if (!state.orderId) {
+            showMessage("error", "Missing orderId in query string.");
+            ui.setHtml("#heroWrap", buildHeroBanner());
+            ui.setHtml("#orderSummaryWrap", ui.renderEmptyState("Missing orderId."));
+            ui.setHtml("#feedbackRowsWrap", "");
+            return;
+          }
+
+          ui.byId("feedbackForm").addEventListener("submit", handleSave);
+
+          await loadOrder();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

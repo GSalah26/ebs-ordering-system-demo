@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Products Management</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, supabase, constants, toast } = window.EBSOrdering;
+        const { ProductCategories } = constants;
+
+        const state = {
+          profile: null,
+          categories: [],
+          subcategories: [],
+          products: [],
+          filteredProducts: [],
+          selectedCategoryCode: "",
+          selectedSubcategoryId: "",
+          searchText: "",
+          editingCategoryId: null,
+          editingSubcategoryId: null,
+          editingProductId: null,
+        };
+
+        // ── Helpers ──────────────────────────────────────────
+        function activeBadge(isActive) {
+          return isActive
+            ? `<span class="badge badge--delivered">Active</span>`
+            : `<span class="badge badge--cancelled">Inactive</span>`;
+        }
+
+        function getActiveProductsCount()  { return state.products.filter((x) => x.is_active).length; }
+        function getActiveCategoriesCount(){ return state.categories.filter((x) => x.is_active).length; }
+        function getActiveSubcatsCount()   { return state.subcategories.filter((x) => x.is_active).length; }
+
+        // ── Hero & KPI ────────────────────────────────────────
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Products<br />Management Hub</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Manage categories, subcategories, and products for the Grace
+                    and Raw Material catalog used across all sales orders.
+                  </p>
+                  <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                    Refresh Catalog
+                  </button>
+                </div>
+                <div class="dashboard-footer-banner__art">
+                  <img src="/assets/images/bread-loaf.png" alt="Bread" onerror="this.style.display='none';" />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Total Products</div>
+                <div class="kpi-card__value">${state.products.length}</div>
+                <div class="kpi-card__meta">${getActiveProductsCount()} active · ${state.products.length - getActiveProductsCount()} inactive</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-card__label">Categories</div>
+                <div class="kpi-card__value">${state.categories.length}</div>
+                <div class="kpi-card__meta">${getActiveCategoriesCount()} active</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-card__label">Subcategories</div>
+                <div class="kpi-card__value">${state.subcategories.length}</div>
+                <div class="kpi-card__meta">${getActiveSubcatsCount()} active</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-card__label">Visible (filtered)</div>
+                <div class="kpi-card__value">${state.filteredProducts.length}</div>
+                <div class="kpi-card__meta">Matching current filter scope</div>
+              </div>
+            </section>
+          `;
+        }
+
+        // ── Page Body ─────────────────────────────────────────
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+
+              ${buildHeroBanner()}
+              <div id="headerStatsWrap"></div>
+
+              <!-- SECTION: Categories -->
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Categories</h2>
+                  <p class="card__subtitle">Add or edit the top-level product categories (e.g. Grace, Raw Material).</p>
+                </div>
+                <div class="card__body section-stack">
+                  <form id="categoryForm" class="section-stack" novalidate>
+                    <input type="hidden" id="categoryId" />
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="categoryCode">Code <span class="required-mark">*</span></label>
+                        <input id="categoryCode" type="text" placeholder="e.g. grace" required />
+                        <div class="hint">Lowercase, no spaces. Must match system constants.</div>
+                      </div>
+                      <div class="form-group">
+                        <label for="categoryName">Name <span class="required-mark">*</span></label>
+                        <input id="categoryName" type="text" placeholder="Display name" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="categorySortOrder">Sort Order</label>
+                        <input id="categorySortOrder" type="number" min="1" step="1" value="10" />
+                      </div>
+                    </div>
+                    <div class="form-grid form-grid--2">
+                      <div class="form-group">
+                        <label for="categoryIsActive">Status</label>
+                        <select id="categoryIsActive">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+                      <div class="form-group" style="display:flex;align-items:flex-end;gap:8px;justify-content:flex-end;">
+                        <button type="button" id="resetCategoryBtn" class="btn btn--secondary">Reset</button>
+                        <button type="submit" id="saveCategoryBtn" class="btn btn--primary">Save Category</button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <div id="categoriesWrap"></div>
+                </div>
+              </section>
+
+              <!-- SECTION: Subcategories -->
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Subcategories</h2>
+                  <p class="card__subtitle">Add or edit subcategories linked to a parent category.</p>
+                </div>
+                <div class="card__body section-stack">
+                  <form id="subcategoryForm" class="section-stack" novalidate>
+                    <input type="hidden" id="subcategoryId" />
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="subcatCategoryId">Parent Category <span class="required-mark">*</span></label>
+                        <select id="subcatCategoryId" required>
+                          <option value="">Select category</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label for="subcategoryName">Subcategory Name <span class="required-mark">*</span></label>
+                        <input id="subcategoryName" type="text" placeholder="Enter subcategory name" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="subcategorySortOrder">Sort Order</label>
+                        <input id="subcategorySortOrder" type="number" min="1" step="1" value="10" />
+                      </div>
+                    </div>
+                    <div class="form-grid form-grid--2">
+                      <div class="form-group">
+                        <label for="subcategoryIsActive">Status</label>
+                        <select id="subcategoryIsActive">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+                      <div class="form-group" style="display:flex;align-items:flex-end;gap:8px;justify-content:flex-end;">
+                        <button type="button" id="resetSubcategoryBtn" class="btn btn--secondary">Reset</button>
+                        <button type="submit" id="saveSubcategoryBtn" class="btn btn--primary">Save Subcategory</button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="inline-field">
+                        <label for="subcatFilterCatId">Filter by Category</label>
+                        <select id="subcatFilterCatId">
+                          <option value="">All</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="subcategoriesWrap"></div>
+                </div>
+              </section>
+
+              <!-- SECTION: Products -->
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Products</h2>
+                  <p class="card__subtitle">Add, edit, and manage the product catalog. Link each product to a subcategory.</p>
+                </div>
+                <div class="card__body section-stack">
+                  <form id="productForm" class="section-stack" novalidate>
+                    <input type="hidden" id="productId" />
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="productCategoryCode">Category <span class="required-mark">*</span></label>
+                        <select id="productCategoryCode" required>
+                          <option value="">Select category</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label for="productSubcategoryId">Subcategory <span class="required-mark">*</span></label>
+                        <select id="productSubcategoryId" required disabled>
+                          <option value="">Select subcategory</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label for="productName">Product Name <span class="required-mark">*</span></label>
+                        <input id="productName" type="text" placeholder="Enter product name" required />
+                      </div>
+                    </div>
+                    <div class="form-grid form-grid--3">
+                      <div class="form-group">
+                        <label for="productUnit">Unit <span class="required-mark">*</span></label>
+                        <input id="productUnit" type="text" value="Piece" placeholder="Piece, Bag, Carton…" required />
+                      </div>
+                      <div class="form-group">
+                        <label for="productSortOrder">Sort Order</label>
+                        <input id="productSortOrder" type="number" min="1" step="1" value="100" />
+                      </div>
+                      <div class="form-group">
+                        <label for="productIsActive">Status</label>
+                        <select id="productIsActive">
+                          <option value="true">Active</option>
+                          <option value="false">Inactive</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="toolbar">
+                      <div class="toolbar__left">
+                        <div class="auth-chip">Grace · Raw Material</div>
+                      </div>
+                      <div class="toolbar__right">
+                        <button type="button" id="resetProductBtn" class="btn btn--secondary">Reset</button>
+                        <button type="submit" id="saveProductBtn" class="btn btn--primary">Save Product</button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input id="searchInput" type="text" placeholder="Search by product, category, subcategory, unit…" />
+                      </div>
+                      <div class="inline-field">
+                        <label for="filterCategoryCode">Category</label>
+                        <select id="filterCategoryCode">
+                          <option value="">All</option>
+                        </select>
+                      </div>
+                      <div class="inline-field">
+                        <label for="filterSubcategoryId">Subcategory</label>
+                        <select id="filterSubcategoryId" disabled>
+                          <option value="">All</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="toolbar__right">
+                      <button type="button" id="clearFiltersBtn" class="btn btn--ghost">Clear Filters</button>
+                      <button type="button" id="refreshBtn" class="btn btn--primary">Refresh</button>
+                    </div>
+                  </div>
+
+                  <div id="productsCount" class="text-muted"></div>
+                  <div id="productsWrap"></div>
+                </div>
+              </section>
+
+            </div>
+          `;
+        }
+
+        // ── Category helpers ──────────────────────────────────
+        function getCategoryById(id) {
+          return state.categories.find((x) => x.id === id) || null;
+        }
+
+        function findCategoryIdByCode(code) {
+          return state.categories.find((x) => x.code === code)?.id || null;
+        }
+
+        function getSubcatsByCategoryId(catId) {
+          return state.subcategories
+            .filter((x) => x.category_id === catId)
+            .sort((a, b) => (a.sort_order || 10) - (b.sort_order || 10));
+        }
+
+        function getSubcatsByCategoryCode(code) {
+          const catId = findCategoryIdByCode(code);
+          if (!catId) return [];
+          return getSubcatsByCategoryId(catId);
+        }
+
+        // ── Render: category selects ──────────────────────────
+        function renderAllCategorySelects() {
+          const formOpts = `<option value="">Select category</option>` +
+            state.categories.map((c) =>
+              `<option value="${ui.escapeHtml(c.code)}">${ui.escapeHtml(c.name)}</option>`
+            ).join("");
+
+          const catIdOpts = `<option value="">Select category</option>` +
+            state.categories.map((c) =>
+              `<option value="${ui.escapeHtml(c.id)}">${ui.escapeHtml(c.name)}</option>`
+            ).join("");
+
+          const filterOpts = `<option value="">All</option>` +
+            state.categories.map((c) =>
+              `<option value="${ui.escapeHtml(c.code)}">${ui.escapeHtml(c.name)}</option>`
+            ).join("");
+
+          const subcatFilterOpts = `<option value="">All</option>` +
+            state.categories.map((c) =>
+              `<option value="${ui.escapeHtml(c.id)}">${ui.escapeHtml(c.name)}</option>`
+            ).join("");
+
+          ui.byId("productCategoryCode").innerHTML = formOpts;
+          ui.byId("subcatCategoryId").innerHTML = catIdOpts;
+          ui.byId("filterCategoryCode").innerHTML = filterOpts;
+          ui.byId("subcatFilterCatId").innerHTML = subcatFilterOpts;
+        }
+
+        function renderSubcategorySelectForProduct(catCode, selectedId = "") {
+          const sel = ui.byId("productSubcategoryId");
+          const items = getSubcatsByCategoryCode(catCode);
+          if (!items.length) {
+            sel.innerHTML = `<option value="">Select subcategory</option>`;
+            sel.disabled = true;
+            return;
+          }
+          sel.disabled = false;
+          sel.innerHTML = `<option value="">Select subcategory</option>` +
+            items.map((s) =>
+              `<option value="${ui.escapeHtml(s.id)}" ${s.id === selectedId ? "selected" : ""}>${ui.escapeHtml(s.name)}</option>`
+            ).join("");
+        }
+
+        function renderSubcategoryFilterSelect(catCode) {
+          const sel = ui.byId("filterSubcategoryId");
+          const items = getSubcatsByCategoryCode(catCode);
+          if (!items.length) {
+            sel.innerHTML = `<option value="">All</option>`;
+            sel.disabled = true;
+            return;
+          }
+          sel.disabled = false;
+          sel.innerHTML = `<option value="">All</option>` +
+            items.map((s) =>
+              `<option value="${ui.escapeHtml(s.id)}">${ui.escapeHtml(s.name)}</option>`
+            ).join("");
+        }
+
+        // ── Render: Categories Table ──────────────────────────
+        function renderCategoriesTable() {
+          const host = ui.byId("categoriesWrap");
+          if (!host) return;
+
+          if (!state.categories.length) {
+            host.innerHTML = ui.renderEmptyState("No categories found.", {
+              icon: "🗂️",
+              subtitle: "Add a category above to get started.",
+            });
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Sort</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.categories.map((cat) => `
+                    <tr>
+                      <td><code>${ui.escapeHtml(cat.code || "-")}</code></td>
+                      <td><strong>${ui.escapeHtml(cat.name || "-")}</strong></td>
+                      <td>${ui.escapeHtml(cat.sort_order ?? "-")}</td>
+                      <td>${activeBadge(cat.is_active)}</td>
+                      <td>
+                        <div class="table-actions">
+                          <button type="button" class="btn btn--secondary btn--sm" data-cat-edit="${cat.id}">Edit</button>
+                          <button type="button" class="btn ${cat.is_active ? "btn--danger" : "btn--success"} btn--sm" data-cat-toggle="${cat.id}">
+                            ${cat.is_active ? "Deactivate" : "Activate"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-cat-edit]", host).forEach((btn) => {
+            btn.addEventListener("click", function () {
+              const cat = state.categories.find((x) => x.id === this.getAttribute("data-cat-edit"));
+              if (!cat) return;
+              ui.byId("categoryId").value = cat.id;
+              ui.byId("categoryCode").value = cat.code || "";
+              ui.byId("categoryName").value = cat.name || "";
+              ui.byId("categorySortOrder").value = cat.sort_order ?? 10;
+              ui.byId("categoryIsActive").value = String(cat.is_active);
+              ui.byId("saveCategoryBtn").textContent = "Update Category";
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+          });
+
+          ui.qsa("[data-cat-toggle]", host).forEach((btn) => {
+            btn.addEventListener("click", async function () {
+              const catId = this.getAttribute("data-cat-toggle");
+              const cat = state.categories.find((x) => x.id === catId);
+              if (!cat) return;
+              const next = !cat.is_active;
+              const { error } = await supabase.from("categories").update({ is_active: next }).eq("id", catId);
+              if (error) {
+                toast.error(error.message || "Failed to update category status.");
+                return;
+              }
+              toast.success(`Category "${cat.name}" is now ${next ? "Active" : "Inactive"}.`);
+              await loadAll();
+            });
+          });
+        }
+
+        // ── Render: Subcategories Table ───────────────────────
+        function getSubcatFilterId() {
+          return ui.byId("subcatFilterCatId")?.value || "";
+        }
+
+        function renderSubcategoriesTable() {
+          const host = ui.byId("subcategoriesWrap");
+          if (!host) return;
+
+          const filterCatId = getSubcatFilterId();
+          const visible = filterCatId
+            ? state.subcategories.filter((x) => x.category_id === filterCatId)
+            : state.subcategories;
+
+          if (!visible.length) {
+            host.innerHTML = ui.renderEmptyState("No subcategories found.", {
+              icon: "📁",
+              subtitle: "Add a subcategory above to get started.",
+            });
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory Name</th>
+                    <th>Sort</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${visible.map((sub) => {
+                    const cat = getCategoryById(sub.category_id);
+                    return `
+                      <tr>
+                        <td>${ui.escapeHtml(cat?.name || "-")}</td>
+                        <td><strong>${ui.escapeHtml(sub.name || "-")}</strong></td>
+                        <td>${ui.escapeHtml(sub.sort_order ?? "-")}</td>
+                        <td>${activeBadge(sub.is_active)}</td>
+                        <td>
+                          <div class="table-actions">
+                            <button type="button" class="btn btn--secondary btn--sm" data-sub-edit="${sub.id}">Edit</button>
+                            <button type="button" class="btn ${sub.is_active ? "btn--danger" : "btn--success"} btn--sm" data-sub-toggle="${sub.id}">
+                              ${sub.is_active ? "Deactivate" : "Activate"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-sub-edit]", host).forEach((btn) => {
+            btn.addEventListener("click", function () {
+              const sub = state.subcategories.find((x) => x.id === this.getAttribute("data-sub-edit"));
+              if (!sub) return;
+              ui.byId("subcategoryId").value = sub.id;
+              ui.byId("subcatCategoryId").value = sub.category_id || "";
+              ui.byId("subcategoryName").value = sub.name || "";
+              ui.byId("subcategorySortOrder").value = sub.sort_order ?? 10;
+              ui.byId("subcategoryIsActive").value = String(sub.is_active);
+              ui.byId("saveSubcategoryBtn").textContent = "Update Subcategory";
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+          });
+
+          ui.qsa("[data-sub-toggle]", host).forEach((btn) => {
+            btn.addEventListener("click", async function () {
+              const subId = this.getAttribute("data-sub-toggle");
+              const sub = state.subcategories.find((x) => x.id === subId);
+              if (!sub) return;
+              const next = !sub.is_active;
+              const { error } = await supabase.from("subcategories").update({ is_active: next }).eq("id", subId);
+              if (error) {
+                toast.error(error.message || "Failed to update subcategory status.");
+                return;
+              }
+              toast.success(`Subcategory "${sub.name}" is now ${next ? "Active" : "Inactive"}.`);
+              await loadAll();
+            });
+          });
+        }
+
+        // ── Render: Products Table ────────────────────────────
+        function applyProductFilters() {
+          const search = state.searchText.trim().toLowerCase();
+          const catCode = state.selectedCategoryCode;
+          const subId   = state.selectedSubcategoryId;
+
+          state.filteredProducts = state.products.filter((p) => {
+            if (catCode && p.categories?.code !== catCode) return false;
+            if (subId  && p.subcategory_id !== subId) return false;
+            if (!search) return true;
+            const haystack = [p.name, p.unit, p.categories?.name, p.subcategories?.name,
+              p.is_active ? "active" : "inactive"].filter(Boolean).join(" ").toLowerCase();
+            return haystack.includes(search);
+          });
+        }
+
+        function renderProductsCount() {
+          const total = state.filteredProducts.length;
+          const full  = state.products.length;
+          ui.setText("#productsCount",
+            total === full ? `Total products: ${full}` : `Showing ${total} of ${full} products`
+          );
+        }
+
+        function renderProductsTable() {
+          const host = ui.byId("productsWrap");
+          if (!host) return;
+
+          if (!state.filteredProducts.length) {
+            host.innerHTML = ui.renderEmptyState("No products found.", {
+              icon: "📦",
+              subtitle: "Add a product above or adjust filters.",
+            });
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Subcategory</th>
+                    <th>Product</th>
+                    <th>Unit</th>
+                    <th>Sort</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.filteredProducts.map((p) => `
+                    <tr>
+                      <td>${ui.escapeHtml(p.categories?.name || "-")}</td>
+                      <td>${ui.escapeHtml(p.subcategories?.name || "-")}</td>
+                      <td><strong>${ui.escapeHtml(p.name || "-")}</strong></td>
+                      <td>${ui.escapeHtml(p.unit || "-")}</td>
+                      <td>${ui.escapeHtml(p.sort_order ?? 100)}</td>
+                      <td>${activeBadge(p.is_active)}</td>
+                      <td>
+                        <div class="table-actions">
+                          <button type="button" class="btn btn--secondary btn--sm" data-prod-edit="${p.id}">Edit</button>
+                          <button type="button" class="btn ${p.is_active ? "btn--danger" : "btn--success"} btn--sm" data-prod-toggle="${p.id}">
+                            ${p.is_active ? "Deactivate" : "Activate"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-prod-edit]", host).forEach((btn) => {
+            btn.addEventListener("click", function () {
+              const p = state.products.find((x) => x.id === this.getAttribute("data-prod-edit"));
+              if (!p) return;
+              ui.byId("productId").value = p.id;
+              ui.byId("productCategoryCode").value = p.categories?.code || "";
+              renderSubcategorySelectForProduct(p.categories?.code || "", p.subcategory_id || "");
+              ui.byId("productName").value = p.name || "";
+              ui.byId("productUnit").value = p.unit || "Piece";
+              ui.byId("productSortOrder").value = p.sort_order ?? 100;
+              ui.byId("productIsActive").value = String(p.is_active);
+              ui.byId("saveProductBtn").textContent = "Update Product";
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+          });
+
+          ui.qsa("[data-prod-toggle]", host).forEach((btn) => {
+            btn.addEventListener("click", async function () {
+              const pId = this.getAttribute("data-prod-toggle");
+              const p   = state.products.find((x) => x.id === pId);
+              if (!p) return;
+              const next = !p.is_active;
+              const { error } = await supabase.from("products").update({ is_active: next }).eq("id", pId);
+              if (error) {
+                toast.error(error.message || "Failed to update product status.");
+                return;
+              }
+              toast.success(`Product "${p.name}" is now ${next ? "Active" : "Inactive"}.`);
+              await loadAll();
+            });
+          });
+        }
+
+        // ── Render all ────────────────────────────────────────
+        function renderAll() {
+          applyProductFilters();
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+          renderCategoriesTable();
+          renderSubcategoriesTable();
+          renderProductsCount();
+          renderProductsTable();
+        }
+
+        // ── Load data ─────────────────────────────────────────
+        async function loadCategories() {
+          const { data, error } = await supabase
+            .from("categories")
+            .select("id, code, name, is_active, sort_order")
+            .order("sort_order", { ascending: true });
+          if (error) { toast.error("Failed to load categories."); return; }
+          state.categories = data || [];
+        }
+
+        async function loadSubcategories() {
+          const { data, error } = await supabase
+            .from("subcategories")
+            .select("id, category_id, name, is_active, sort_order")
+            .order("sort_order", { ascending: true })
+            .order("name", { ascending: true });
+          if (error) { toast.error("Failed to load subcategories."); return; }
+          state.subcategories = data || [];
+        }
+
+        async function loadProducts() {
+          const { data, error } = await supabase
+            .from("products")
+            .select(`id, category_id, subcategory_id, name, unit, is_active, sort_order,
+              categories(id, code, name), subcategories(id, name)`)
+            .order("sort_order", { ascending: true })
+            .order("name", { ascending: true });
+          if (error) { toast.error("Failed to load products."); return; }
+          state.products = data || [];
+        }
+
+        async function loadAll() {
+          await loadCategories();
+          await loadSubcategories();
+          await loadProducts();
+          renderAllCategorySelects();
+          renderAll();
+        }
+
+        // ── Form: Category ────────────────────────────────────
+        function resetCategoryForm() {
+          ui.byId("categoryId").value = "";
+          ui.byId("categoryForm").reset();
+          ui.byId("categorySortOrder").value = "10";
+          ui.byId("categoryIsActive").value = "true";
+          ui.byId("saveCategoryBtn").textContent = "Save Category";
+        }
+
+        async function handleCategorySubmit(event) {
+          event.preventDefault();
+          const catId   = ui.byId("categoryId").value.trim();
+          const code    = ui.byId("categoryCode").value.trim().toLowerCase().replace(/\s+/g, "");
+          const name    = ui.byId("categoryName").value.trim();
+          const sort    = Number(ui.byId("categorySortOrder").value || 10);
+          const active  = ui.byId("categoryIsActive").value === "true";
+
+          if (!code) { toast.warning("Category code is required."); return; }
+          if (!name) { toast.warning("Category name is required."); return; }
+
+          const payload = { code, name, sort_order: sort, is_active: active };
+          const btn = ui.byId("saveCategoryBtn");
+          const orig = btn.textContent;
+
+          try {
+            btn.disabled = true;
+            btn.textContent = catId ? "Updating..." : "Saving...";
+
+            const { error } = catId
+              ? await supabase.from("categories").update(payload).eq("id", catId)
+              : await supabase.from("categories").insert(payload);
+
+            if (error) { toast.error(error.message || "Failed to save category."); return; }
+
+            toast.success(catId ? `Category "${name}" updated.` : `Category "${name}" created.`);
+            resetCategoryForm();
+            await loadAll();
+          } finally {
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        }
+
+        // ── Form: Subcategory ─────────────────────────────────
+        function resetSubcategoryForm() {
+          ui.byId("subcategoryId").value = "";
+          ui.byId("subcategoryForm").reset();
+          ui.byId("subcategorySortOrder").value = "10";
+          ui.byId("subcategoryIsActive").value = "true";
+          ui.byId("saveSubcategoryBtn").textContent = "Save Subcategory";
+        }
+
+        async function handleSubcategorySubmit(event) {
+          event.preventDefault();
+          const subId   = ui.byId("subcategoryId").value.trim();
+          const catId   = ui.byId("subcatCategoryId").value;
+          const name    = ui.byId("subcategoryName").value.trim();
+          const sort    = Number(ui.byId("subcategorySortOrder").value || 10);
+          const active  = ui.byId("subcategoryIsActive").value === "true";
+
+          if (!catId) { toast.warning("Parent category is required."); return; }
+          if (!name)  { toast.warning("Subcategory name is required."); return; }
+
+          const payload = { category_id: catId, name, sort_order: sort, is_active: active };
+          const btn  = ui.byId("saveSubcategoryBtn");
+          const orig = btn.textContent;
+
+          try {
+            btn.disabled = true;
+            btn.textContent = subId ? "Updating..." : "Saving...";
+
+            const { error } = subId
+              ? await supabase.from("subcategories").update(payload).eq("id", subId)
+              : await supabase.from("subcategories").insert(payload);
+
+            if (error) { toast.error(error.message || "Failed to save subcategory."); return; }
+
+            toast.success(subId ? `Subcategory "${name}" updated.` : `Subcategory "${name}" created.`);
+            resetSubcategoryForm();
+            await loadAll();
+          } finally {
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        }
+
+        // ── Form: Product ─────────────────────────────────────
+        function resetProductForm() {
+          ui.byId("productId").value = "";
+          ui.byId("productForm").reset();
+          ui.byId("productUnit").value = "Piece";
+          ui.byId("productSortOrder").value = "100";
+          ui.byId("productSubcategoryId").innerHTML = `<option value="">Select subcategory</option>`;
+          ui.byId("productSubcategoryId").disabled = true;
+          ui.byId("productIsActive").value = "true";
+          ui.byId("saveProductBtn").textContent = "Save Product";
+        }
+
+        async function handleProductSubmit(event) {
+          event.preventDefault();
+          const pId     = ui.byId("productId").value.trim();
+          const catCode = ui.byId("productCategoryCode").value;
+          const subId   = ui.byId("productSubcategoryId").value;
+          const name    = ui.byId("productName").value.trim();
+          const unit    = ui.byId("productUnit").value.trim();
+          const sort    = Number(ui.byId("productSortOrder").value || 100);
+          const active  = ui.byId("productIsActive").value === "true";
+
+          if (!catCode) { toast.warning("Category is required."); return; }
+          if (!subId)   { toast.warning("Subcategory is required."); return; }
+          if (!name)    { toast.warning("Product name is required."); return; }
+          if (!unit)    { toast.warning("Unit is required."); return; }
+
+          const catId = findCategoryIdByCode(catCode);
+          if (!catId) { toast.error("Selected category not found."); return; }
+
+          const payload = { category_id: catId, subcategory_id: subId, name, unit, sort_order: sort, is_active: active };
+          const btn  = ui.byId("saveProductBtn");
+          const orig = btn.textContent;
+
+          try {
+            btn.disabled = true;
+            btn.textContent = pId ? "Updating..." : "Saving...";
+
+            const { error } = pId
+              ? await supabase.from("products").update(payload).eq("id", pId)
+              : await supabase.from("products").insert(payload);
+
+            if (error) { toast.error(error.message || "Failed to save product."); return; }
+
+            toast.success(pId ? `Product "${name}" updated.` : `Product "${name}" created.`);
+            resetProductForm();
+            await loadAll();
+          } finally {
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        }
+
+        // ── Wire events ───────────────────────────────────────
+        function wireEvents() {
+          // Category form
+          ui.byId("categoryForm").addEventListener("submit", handleCategorySubmit);
+          ui.byId("resetCategoryBtn").addEventListener("click", resetCategoryForm);
+
+          // Subcategory form
+          ui.byId("subcategoryForm").addEventListener("submit", handleSubcategorySubmit);
+          ui.byId("resetSubcategoryBtn").addEventListener("click", resetSubcategoryForm);
+          ui.byId("subcatFilterCatId").addEventListener("change", renderSubcategoriesTable);
+
+          // Product form
+          ui.byId("productForm").addEventListener("submit", handleProductSubmit);
+          ui.byId("resetProductBtn").addEventListener("click", resetProductForm);
+          ui.byId("productCategoryCode").addEventListener("change", function () {
+            renderSubcategorySelectForProduct(this.value);
+          });
+
+          // Product filters
+          ui.byId("filterCategoryCode").addEventListener("change", function () {
+            state.selectedCategoryCode  = this.value || "";
+            state.selectedSubcategoryId = "";
+            renderSubcategoryFilterSelect(this.value);
+            renderAll();
+          });
+          ui.byId("filterSubcategoryId").addEventListener("change", function () {
+            state.selectedSubcategoryId = this.value || "";
+            renderAll();
+          });
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          // Toolbar
+          ui.byId("clearFiltersBtn").addEventListener("click", function () {
+            state.selectedCategoryCode  = "";
+            state.selectedSubcategoryId = "";
+            state.searchText = "";
+            ui.byId("searchInput").value = "";
+            ui.byId("filterCategoryCode").value = "";
+            ui.byId("filterSubcategoryId").innerHTML = `<option value="">All</option>`;
+            ui.byId("filterSubcategoryId").disabled = true;
+            renderAll();
+          });
+          ui.byId("refreshBtn").addEventListener("click", loadAll);
+          ui.byId("heroRefreshBtn").addEventListener("click", loadAll);
+        }
+
+        // ── Initialize ────────────────────────────────────────
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Products Management",
+              subtitle: "Manage categories, subcategories, and products.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({ roles: ["admin"] });
+          if (!authResult) return;
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("Products Management", "Manage categories, subcategories, and products.");
+
+          wireEvents();
+          await loadAll();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

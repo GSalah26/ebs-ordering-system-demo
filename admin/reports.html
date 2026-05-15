@@ -1,0 +1,571 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Reports</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, supabase, constants } = window.EBSOrdering;
+        const { OrderStatuses, OrderTypes } = constants;
+
+        const state = {
+          profile: null,
+          orders: [],
+          filteredOrders: [],
+          statusFilter: "",
+          orderTypeFilter: "",
+          fromDate: "",
+          toDate: "",
+          searchText: "",
+        };
+
+        function countByStatus(status) {
+          return state.filteredOrders.filter((x) => x.status === status).length;
+        }
+
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Reports & Analytics<br />Executive View</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Filter operational orders, inspect business activity, and review
+                    delivery, feedback, and cancellation performance from one live report page.
+                  </p>
+                  <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                    Refresh Reports
+                  </button>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Filtered Orders</div>
+                <div class="kpi-card__value">${state.filteredOrders.length}</div>
+                <div class="kpi-card__meta">Orders after filters applied</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Delivered</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.DELIVERED)}</div>
+                <div class="kpi-card__meta">Delivered orders in scope</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Feedback Completed</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.FEEDBACK_COMPLETED)}</div>
+                <div class="kpi-card__meta">Closed with feedback</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Cancelled</div>
+                <div class="kpi-card__value">${countByStatus(OrderStatuses.CANCELLED)}</div>
+                <div class="kpi-card__meta">Cancelled orders in scope</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildReportSummary() {
+          return `
+            <div
+              style="
+                display:grid;
+                grid-template-columns:1.35fr .65fr;
+                gap:18px;
+                align-items:stretch;
+              "
+              class="reports-summary-grid"
+            >
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Operational Trend</h3>
+                      <p class="card__subtitle">Volume and workflow performance</p>
+                    </div>
+                    <div class="auth-chip">Live</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="reportsFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                          <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                        </linearGradient>
+                      </defs>
+
+                      <g stroke="#dbe6f5" stroke-width="1">
+                        <line x1="40" y1="25" x2="720" y2="25"></line>
+                        <line x1="40" y1="75" x2="720" y2="75"></line>
+                        <line x1="40" y1="125" x2="720" y2="125"></line>
+                        <line x1="40" y1="175" x2="720" y2="175"></line>
+                        <line x1="40" y1="225" x2="720" y2="225"></line>
+                      </g>
+
+                      <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                        <text x="38" y="242">Week 1</text>
+                        <text x="150" y="242">Week 2</text>
+                        <text x="262" y="242">Week 3</text>
+                        <text x="374" y="242">Week 4</text>
+                        <text x="486" y="242">Week 5</text>
+                        <text x="598" y="242">Week 6</text>
+                      </g>
+
+                      <path
+                        d="M40 194 L150 168 L262 130 L374 144 L486 102 L598 88 L598 225 L40 225 Z"
+                        fill="url(#reportsFill)">
+                      </path>
+
+                      <path
+                        d="M40 194 L150 168 L262 130 L374 144 L486 102 L598 88"
+                        fill="none"
+                        stroke="#2f63d7"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round">
+                      </path>
+
+                      <g fill="#2f63d7">
+                        <circle cx="40" cy="194" r="6"></circle>
+                        <circle cx="150" cy="168" r="6"></circle>
+                        <circle cx="262" cy="130" r="6"></circle>
+                        <circle cx="374" cy="144" r="6"></circle>
+                        <circle cx="486" cy="102" r="6"></circle>
+                        <circle cx="598" cy="88" r="7"></circle>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Status Mix</h3>
+                      <p class="card__subtitle">Filtered report scope</p>
+                    </div>
+                  </div>
+
+                  <div class="auth-ring" style="margin-top:0;">
+                    <div class="auth-ring__center">
+                      <div>
+                        <div class="auth-ring__value">${state.filteredOrders.length}</div>
+                        <div class="auth-ring__label">Orders</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="auth-legend">
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#2f63d7;"></span>
+                        <span>Delivered</span>
+                      </div>
+                      <strong>${countByStatus(OrderStatuses.DELIVERED)}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#22b573;"></span>
+                        <span>Feedback Completed</span>
+                      </div>
+                      <strong>${countByStatus(OrderStatuses.FEEDBACK_COMPLETED)}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#f3b422;"></span>
+                        <span>Waiter Confirmed</span>
+                      </div>
+                      <strong>${countByStatus(OrderStatuses.WAITER_CONFIRMED)}</strong>
+                    </div>
+
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#ef5b5b;"></span>
+                        <span>Cancelled</span>
+                      </div>
+                      <strong>${countByStatus(OrderStatuses.CANCELLED)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div id="pageError" class="alert alert--error hidden"></div>
+
+              ${buildHeroBanner()}
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Reports Filters</h2>
+                  <p class="card__subtitle">
+                    Filter orders by date range, status, and keyword to generate a live operational report.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input
+                          id="searchInput"
+                          type="text"
+                          placeholder="Search by order no, client, company, salesperson..."
+                        />
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="statusFilter">Status</label>
+                        <select id="statusFilter">
+                          <option value="">All</option>
+                          <option value="submitted">Submitted</option>
+                          <option value="waiter_confirmed">Waiter Confirmed</option>
+                          <option value="delivered">Delivered</option>
+                          <option value="feedback_completed">Feedback Completed</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="orderTypeFilter">Type</label>
+                        <select id="orderTypeFilter">
+                          <option value="">All Types</option>
+                          <option value="normal">Normal</option>
+                          <option value="visit_only">Visit Only</option>
+                        </select>
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="fromDate">From</label>
+                        <input id="fromDate" type="date" />
+                      </div>
+
+                      <div class="inline-field">
+                        <label for="toDate">To</label>
+                        <input id="toDate" type="date" />
+                      </div>
+                    </div>
+
+                    <div class="toolbar__right">
+                      <button type="button" id="resetFiltersBtn" class="btn btn--ghost">
+                        Reset Filters
+                      </button>
+                      <button type="button" id="refreshBtn" class="btn btn--primary">
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">Report Result</h2>
+                  <p class="card__subtitle">
+                    Operational reporting across all orders and statuses.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  ${buildReportSummary()}
+                  <div id="reportCount" class="text-muted"></div>
+                  <div id="reportWrap"></div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        function clearError() {
+          const box = ui.byId("pageError");
+          if (!box) return;
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function parseDateOnly(value) {
+          if (!value) return null;
+          const date = new Date(value + "T00:00:00");
+          return Number.isNaN(date.getTime()) ? null : date;
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+        }
+
+        function applyFilters() {
+          const search = state.searchText.trim().toLowerCase();
+          const status = state.statusFilter;
+          const orderType = state.orderTypeFilter;
+          const fromDate = parseDateOnly(state.fromDate);
+          const toDate = parseDateOnly(state.toDate);
+
+          state.filteredOrders = state.orders.filter((order) => {
+            if (status && order.status !== status) return false;
+            if (orderType && order.order_type !== orderType) return false;
+
+            if (fromDate || toDate) {
+              const createdDate = order.created_at ? new Date(order.created_at) : null;
+              if (!createdDate || Number.isNaN(createdDate.getTime())) return false;
+
+              if (fromDate && createdDate < fromDate) return false;
+
+              if (toDate) {
+                const end = new Date(toDate);
+                end.setHours(23, 59, 59, 999);
+                if (createdDate > end) return false;
+              }
+            }
+
+            if (!search) return true;
+
+            const haystack = [
+              order.order_no,
+              order.client_name,
+              order.company_name,
+              order.table_no,
+              order.salesperson_code,
+              order.regions?.name,
+              order.order_type,
+              order.visit_reason,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+
+            return haystack.includes(search);
+          });
+        }
+
+        function renderReportCount() {
+          ui.setText(
+            "#reportCount",
+            `Showing ${state.filteredOrders.length} order(s) in the current report scope.`
+          );
+        }
+
+        function renderReportTable() {
+          const host = ui.byId("reportWrap");
+          if (!host) return;
+
+          if (!state.filteredOrders.length) {
+            host.innerHTML = ui.renderEmptyState("No report data found for the selected filters.");
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Order No</th>
+                    <th>Type</th>
+                    <th>Client</th>
+                    <th>Company</th>
+                    <th>Table</th>
+                    <th>Region</th>
+                    <th>Salesperson Code</th>
+                    <th>Visit Reason</th>
+                    <th>Created At</th>
+                    <th>Delivered At</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.filteredOrders
+                    .map(
+                      (order) => `
+                        <tr>
+                          <td><strong>${ui.escapeHtml(order.order_no || "-")}</strong></td>
+                          <td>
+                            ${order.order_type === OrderTypes.VISIT_ONLY
+                              ? '<span class="badge badge--visit-only">Visit Only</span>'
+                              : '<span class="badge badge--submitted" style="background:#eef2ff;color:#3d5fc7;border-color:rgba(61,95,199,.18);">Normal</span>'}
+                          </td>
+                          <td>${ui.escapeHtml(order.client_name || "-")}</td>
+                          <td>${ui.escapeHtml(order.company_name || "-")}</td>
+                          <td>${ui.escapeHtml(order.table_no || "-")}</td>
+                          <td>${ui.escapeHtml(order.regions?.name || "-")}</td>
+                          <td>${ui.escapeHtml(order.salesperson_code || "-")}</td>
+                          <td>${ui.escapeHtml(ui.visitReasonToLabel ? ui.visitReasonToLabel(order.visit_reason) : (order.visit_reason || "-"))}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(order.created_at))}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(order.delivered_at))}</td>
+                          <td>${ui.renderStatusBadge(order.status)}</td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        function renderAll() {
+          applyFilters();
+          renderHeaderStats();
+          renderReportCount();
+          renderReportTable();
+
+          const summaryHost = ui.qs(".reports-summary-grid");
+          if (summaryHost) {
+            summaryHost.outerHTML = buildReportSummary();
+          }
+        }
+
+        async function loadOrders() {
+          clearError();
+
+          const { data, error } = await supabase
+            .from("orders")
+            .select(`
+              id,
+              order_no,
+              order_type,
+              visit_reason,
+              client_name,
+              company_name,
+              table_no,
+              salesperson_code,
+              created_at,
+              delivered_at,
+              status,
+              regions(id, name)
+            `)
+            .order("created_at", { ascending: false });
+
+          if (error) {
+            console.error("[EBS Ordering] Reports load error:", error);
+            showError("Failed to load report data.");
+            return;
+          }
+
+          state.orders = data || [];
+          renderAll();
+        }
+
+        function resetFilters() {
+          state.statusFilter = "";
+          state.orderTypeFilter = "";
+          state.fromDate = "";
+          state.toDate = "";
+          state.searchText = "";
+
+          ui.byId("statusFilter").value = "";
+          ui.byId("orderTypeFilter").value = "";
+          ui.byId("fromDate").value = "";
+          ui.byId("toDate").value = "";
+          ui.byId("searchInput").value = "";
+
+          renderAll();
+        }
+
+        function wireEvents() {
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("statusFilter").addEventListener("change", function () {
+            state.statusFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("orderTypeFilter").addEventListener("change", function () {
+            state.orderTypeFilter = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("fromDate").addEventListener("change", function () {
+            state.fromDate = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("toDate").addEventListener("change", function () {
+            state.toDate = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("resetFiltersBtn").addEventListener("click", resetFilters);
+          ui.byId("refreshBtn").addEventListener("click", loadOrders);
+          ui.byId("heroRefreshBtn").addEventListener("click", loadOrders);
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "Reports",
+              subtitle: "Operational reporting across all orders and statuses.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["admin"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle(
+            "Reports",
+            "Operational reporting across all orders and statuses."
+          );
+
+          wireEvents();
+          await loadOrders();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

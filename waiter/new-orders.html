@@ -1,0 +1,487 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | New Orders</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+    <script src="/assets/js/order-actions.js"></script>
+  </head>
+  <body>
+    <div id="appRoot"></div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { ui, app, constants, orderActions, toast } = window.EBSOrdering;
+        const { OrderStatuses } = constants;
+
+        const state = {
+          profile: null,
+          orders: [],
+          filteredOrders: [],
+          searchText: "",
+        };
+
+        function buildHeroBanner() {
+          return `
+            <section class="dashboard-footer-banner" style="min-height:220px;">
+              <div class="dashboard-footer-banner__inner">
+                <div>
+                  <h2 class="dashboard-footer-banner__title">Waiter Queue<br />New Orders</h2>
+                  <p class="dashboard-footer-banner__text">
+                    Review newly submitted orders, inspect their contents,
+                    and confirm them for the delivery workflow.
+                  </p>
+                  <button type="button" id="heroRefreshBtn" class="btn btn--secondary">
+                    Refresh Queue
+                  </button>
+                </div>
+
+                <div class="dashboard-footer-banner__art">
+                  <img
+                    src="/assets/images/bread-loaf.png"
+                    alt="Bread"
+                    onerror="this.style.display='none';"
+                  />
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildHeaderStats() {
+          return `
+            <section class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-card__label">Submitted Orders</div>
+                <div class="kpi-card__value">${state.filteredOrders.length}</div>
+                <div class="kpi-card__meta">Orders waiting for waiter confirmation</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Visible Orders</div>
+                <div class="kpi-card__value">${state.filteredOrders.length}</div>
+                <div class="kpi-card__meta">Orders in current filter scope</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Pipeline Stage</div>
+                <div style="margin-top:10px;">
+                  <span class="badge badge--submitted">Submitted</span>
+                </div>
+                <div class="kpi-card__meta">Current workflow step</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-card__label">Next Action</div>
+                <div class="kpi-card__value" style="font-size:1.2rem;">Confirm</div>
+                <div class="kpi-card__meta">Send to delivery queue</div>
+              </div>
+            </section>
+          `;
+        }
+
+        function buildSummaryPanel() {
+          return `
+            <div
+              style="
+                display:grid;
+                grid-template-columns:1.35fr .65fr;
+                gap:18px;
+                align-items:stretch;
+              "
+              class="waiter-new-orders-summary-grid"
+            >
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Waiter Intake Flow</h3>
+                      <p class="card__subtitle">Submitted orders entering confirmation stage</p>
+                    </div>
+                    <div class="auth-chip">Live</div>
+                  </div>
+
+                  <div class="dashboard-chart">
+                    <svg viewBox="0 0 760 250" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="waiterNewFill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stop-color="rgba(61,125,255,.28)" />
+                          <stop offset="100%" stop-color="rgba(61,125,255,0)" />
+                        </linearGradient>
+                      </defs>
+
+                      <g stroke="#dbe6f5" stroke-width="1">
+                        <line x1="40" y1="25" x2="720" y2="25"></line>
+                        <line x1="40" y1="75" x2="720" y2="75"></line>
+                        <line x1="40" y1="125" x2="720" y2="125"></line>
+                        <line x1="40" y1="175" x2="720" y2="175"></line>
+                        <line x1="40" y1="225" x2="720" y2="225"></line>
+                      </g>
+
+                      <g fill="#91a2bc" font-size="12" font-family="Segoe UI, Arial, sans-serif">
+                        <text x="38" y="242">08:00</text>
+                        <text x="150" y="242">10:00</text>
+                        <text x="262" y="242">12:00</text>
+                        <text x="374" y="242">14:00</text>
+                        <text x="486" y="242">16:00</text>
+                        <text x="598" y="242">18:00</text>
+                      </g>
+
+                      <path
+                        d="M40 198 L150 176 L262 142 L374 126 L486 104 L598 88 L598 225 L40 225 Z"
+                        fill="url(#waiterNewFill)">
+                      </path>
+
+                      <path
+                        d="M40 198 L150 176 L262 142 L374 126 L486 104 L598 88"
+                        fill="none"
+                        stroke="#2f63d7"
+                        stroke-width="4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round">
+                      </path>
+
+                      <g fill="#2f63d7">
+                        <circle cx="40" cy="198" r="6"></circle>
+                        <circle cx="150" cy="176" r="6"></circle>
+                        <circle cx="262" cy="142" r="6"></circle>
+                        <circle cx="374" cy="126" r="6"></circle>
+                        <circle cx="486" cy="104" r="6"></circle>
+                        <circle cx="598" cy="88" r="7"></circle>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="box-shadow:none;">
+                <div class="card__body">
+                  <div class="toolbar" style="margin-bottom:16px;">
+                    <div>
+                      <h3 class="card__title">Queue Snapshot</h3>
+                      <p class="card__subtitle">Submitted intake scope</p>
+                    </div>
+                  </div>
+
+                  <div class="auth-ring" style="margin-top:0;">
+                    <div class="auth-ring__center">
+                      <div>
+                        <div class="auth-ring__value">${state.filteredOrders.length}</div>
+                        <div class="auth-ring__label">Orders</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="auth-legend">
+                    <div class="auth-legend__item">
+                      <div class="auth-legend__left">
+                        <span class="auth-dot" style="background:#2f63d7;"></span>
+                        <span>Submitted</span>
+                      </div>
+                      <strong>${state.filteredOrders.length}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function buildPageBody() {
+          return `
+            <div class="section-stack">
+              <div class="tabs">
+                <a href="/waiter/new-orders.html" class="tab-btn is-active">New Orders</a>
+                <a href="/waiter/ready-to-deliver.html" class="tab-btn">Ready to Deliver</a>
+              </div>
+
+              <div id="pageError" class="alert alert--error hidden"></div>
+              <div id="pageSuccess" class="alert alert--success hidden"></div>
+
+              ${buildHeroBanner()}
+
+              <div id="headerStatsWrap"></div>
+
+              <section class="card">
+                <div class="card__header">
+                  <h2 class="card__title">New Orders</h2>
+                  <p class="card__subtitle">
+                    Review submitted orders and confirm them for delivery.
+                  </p>
+                </div>
+
+                <div class="card__body section-stack">
+                  ${buildSummaryPanel()}
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <div class="search-box">
+                        <input
+                          id="searchInput"
+                          type="text"
+                          placeholder="Search by order no, client, table, product..."
+                        />
+                      </div>
+                    </div>
+
+                    <div class="toolbar__right">
+                      <button type="button" id="clearFiltersBtn" class="btn btn--ghost">
+                        Clear Search
+                      </button>
+                      <button type="button" id="refreshBtn" class="btn btn--secondary">
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="ordersCount" class="text-muted"></div>
+                  <div id="ordersWrap"></div>
+                </div>
+              </section>
+            </div>
+          `;
+        }
+
+        function showError(message) {
+          const box = ui.byId("pageError");
+          box.textContent = message || "Something went wrong.";
+          ui.showElement(box);
+        }
+
+        function clearError() {
+          const box = ui.byId("pageError");
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function showSuccess(message) {
+          const box = ui.byId("pageSuccess");
+          box.textContent = message || "Operation completed successfully.";
+          ui.showElement(box);
+        }
+
+        function clearSuccess() {
+          const box = ui.byId("pageSuccess");
+          box.textContent = "";
+          ui.hideElement(box);
+        }
+
+        function renderHeaderStats() {
+          ui.setHtml("#headerStatsWrap", buildHeaderStats());
+
+          const summaryHost = ui.qs(".waiter-new-orders-summary-grid");
+          if (summaryHost) {
+            summaryHost.outerHTML = buildSummaryPanel();
+          }
+        }
+
+        function applyFilters() {
+          const search = state.searchText.trim().toLowerCase();
+
+          state.filteredOrders = state.orders.filter((order) => {
+            if (!search) return true;
+
+            const productsSummary = ui.renderOrderItemsSummary(order.order_items || []);
+            const haystack = [
+              order.order_no,
+              order.client_name,
+              order.table_no,
+              order.salesperson_code,
+              order.regions?.name,
+              productsSummary,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+
+            return haystack.includes(search);
+          });
+        }
+
+        function renderOrdersCount() {
+          const total = state.filteredOrders.length;
+          ui.setText("#ordersCount", `Submitted orders: ${total}`);
+        }
+
+        function renderOrdersTable() {
+          const host = ui.byId("ordersWrap");
+
+          if (!state.filteredOrders.length) {
+            host.innerHTML = ui.renderEmptyState("No submitted orders found.");
+            return;
+          }
+
+          host.innerHTML = `
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Order No</th>
+                    <th>Table</th>
+                    <th>Client</th>
+                    <th>Region</th>
+                    <th>Products Summary</th>
+                    <th>Created At</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.filteredOrders
+                    .map(
+                      (order) => `
+                        <tr>
+                          <td><strong>${ui.escapeHtml(order.order_no || "-")}</strong></td>
+                          <td>${ui.escapeHtml(order.table_no || "-")}</td>
+                          <td>${ui.escapeHtml(order.client_name || "-")}</td>
+                          <td>${ui.escapeHtml(order.regions?.name || "-")}</td>
+                          <td>${ui.escapeHtml(ui.renderOrderItemsSummary(order.order_items || []))}</td>
+                          <td>${ui.escapeHtml(ui.formatDateTime(order.created_at))}</td>
+                          <td>${ui.renderStatusBadge(order.status)}</td>
+                          <td>
+                            <div class="table-actions">
+                              <a
+                                class="btn btn--secondary btn--sm"
+                                href="/waiter/order-details.html?orderId=${encodeURIComponent(order.id)}"
+                              >
+                                Details
+                              </a>
+                              <button
+                                type="button"
+                                class="btn btn--primary btn--sm"
+                                data-confirm-id="${ui.escapeHtml(order.id)}"
+                                data-order-no="${ui.escapeHtml(order.order_no)}"
+                              >
+                                Confirm
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          ui.qsa("[data-confirm-id]", host).forEach((button) => {
+            button.addEventListener("click", async function () {
+              clearError();
+              clearSuccess();
+
+              const orderId = this.getAttribute("data-confirm-id");
+              const orderNo = this.getAttribute("data-order-no");
+
+              const confirmed = window.confirm(
+                `Confirm order ${orderNo}?`
+              );
+
+              if (!confirmed) return;
+
+              const originalText = this.textContent;
+
+              try {
+                this.disabled = true;
+                this.textContent = "Confirming...";
+
+                if (
+                  orderActions &&
+                  typeof orderActions.waiterConfirmOrder === "function"
+                ) {
+                  await orderActions.waiterConfirmOrder(orderId);
+                } else {
+                  await app.updateOrderStatus(orderId, {
+                    status: OrderStatuses.WAITER_CONFIRMED,
+                  });
+                }
+
+                toast.success(`Order ${orderNo} confirmed successfully.`);
+                await loadOrders();
+              } catch (error) {
+                console.error("[EBS Ordering] Confirm order error:", error);
+                showError(error.message || "Failed to confirm order.");
+                toast.error(error.message || "Failed to confirm order.");
+              } finally {
+                this.disabled = false;
+                this.textContent = originalText;
+              }
+            });
+          });
+        }
+
+        function renderAll() {
+          applyFilters();
+          renderHeaderStats();
+          renderOrdersCount();
+          renderOrdersTable();
+        }
+
+        async function loadOrders() {
+          clearError();
+          clearSuccess();
+
+          try {
+            state.orders = await app.fetchOrdersByStatuses([OrderStatuses.SUBMITTED], { normalOnly: true });
+            renderAll();
+          } catch (error) {
+            console.error("[EBS Ordering] Load new orders error:", error);
+            showError("Failed to load submitted orders.");
+          }
+        }
+
+        function clearFilters() {
+          state.searchText = "";
+          ui.byId("searchInput").value = "";
+          renderAll();
+        }
+
+        function wireEvents() {
+          ui.byId("searchInput").addEventListener("input", function () {
+            state.searchText = this.value || "";
+            renderAll();
+          });
+
+          ui.byId("clearFiltersBtn").addEventListener("click", clearFilters);
+          ui.byId("refreshBtn").addEventListener("click", loadOrders);
+          ui.byId("heroRefreshBtn").addEventListener("click", loadOrders);
+        }
+
+        async function initialize() {
+          ui.setHtml(
+            "#appRoot",
+            ui.buildAppShell({
+              title: "New Orders",
+              subtitle: "Confirm submitted orders and pass them to kitchen.",
+            })
+          );
+
+          const authResult = await app.initProtectedPage({
+            roles: ["waiter"],
+          });
+
+          if (!authResult) return;
+
+          state.profile = authResult.profile;
+
+          ui.setHtml("#pageBody", buildPageBody());
+          ui.setPageTitle("New Orders", "Confirm submitted orders for delivery.");
+
+          wireEvents();
+          await loadOrders();
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>

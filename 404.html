@@ -1,0 +1,125 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EBS Ordering | Page Not Found</title>
+
+    <link rel="stylesheet" href="/assets/css/main.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/assets/js/supabase-client.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/toast.js"></script>
+  </head>
+  <body class="auth-body">
+    <main class="auth-page">
+      <section class="auth-shell">
+        <aside class="auth-showcase">
+          <div class="auth-showcase__inner">
+            <div>
+              <div class="auth-showcase__logo">
+                <img
+                  src="/assets/images/ebs-logo.jpg"
+                  alt="Egypt Bakery Stores"
+                  onerror="this.style.display='none';this.parentNode.innerHTML='EBS';"
+                />
+              </div>
+              <div class="auth-showcase__partner">THE BAKER'S PARTNER</div>
+            </div>
+
+            <div class="auth-showcase__content">
+              <h1 class="auth-showcase__title">404<br />Not Found</h1>
+              <div class="auth-showcase__accent"></div>
+              <p class="auth-showcase__subtitle">
+                The page you requested does not exist, the route is invalid, or the link is outdated.
+              </p>
+            </div>
+
+            <div class="auth-showcase__bread">
+              <img
+                src="/assets/images/bread-basket.png"
+                alt="Bakery Bread"
+                onerror="this.style.display='none';"
+              />
+            </div>
+          </div>
+        </aside>
+
+        <div class="auth-card-wrap">
+          <section class="auth-card">
+            <div class="auth-card__main" style="grid-template-rows:auto 1fr auto;">
+              <header class="auth-card__header">
+                <div class="auth-card__header-left">
+                  <h1>Page Not Found</h1>
+                  <p>The requested page does not exist or the link is invalid.</p>
+                </div>
+
+                <div class="auth-toolbar-icons">
+                  <div class="auth-toolbar-icon">⚠️</div>
+                  <div class="auth-toolbar-icon">🔗</div>
+                  <div class="auth-toolbar-icon">📄</div>
+                </div>
+              </header>
+
+              <div class="auth-box">
+                <div class="section-stack">
+                  <div class="alert alert--error">
+                    Error 404 — Requested page was not found.
+                  </div>
+
+                  <div class="text-muted">
+                    You can return to the login page, go back to the home entry page,
+                    or let the system redirect you automatically if an active session exists.
+                  </div>
+
+                  <div class="toolbar">
+                    <div class="toolbar__left">
+                      <a href="/login.html" class="btn btn--primary">
+                        Go to Login
+                      </a>
+                      <a href="/index.html" class="btn btn--secondary">
+                        Go to Home
+                      </a>
+                    </div>
+                  </div>
+
+                  <div id="autoRedirectInfo" class="alert alert--info hidden"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const { auth } = window.EBSOrdering;
+
+        async function initialize() {
+          const session = await auth.getSession();
+          if (!session) return;
+
+          const profile = await auth.getCurrentProfile();
+          if (!profile) return;
+
+          const infoBox = document.getElementById("autoRedirectInfo");
+          infoBox.classList.remove("hidden");
+          infoBox.textContent =
+            "Active session found. Redirecting to your dashboard...";
+
+          const redirectPath = auth.getDashboardPathByRole(profile.role);
+
+          setTimeout(function () {
+            window.location.href = redirectPath;
+          }, 1000);
+        }
+
+        document.addEventListener("DOMContentLoaded", initialize);
+      })();
+    </script>
+  </body>
+</html>
